@@ -34,7 +34,7 @@ func setup(t *testing.T) (env, string) {
 			t.Fatal(err)
 		}
 	}
-	return env{cwd: filepath.Join(root, "src"), home: home}, root
+	return env{cwd: filepath.Join(root, "src"), home: home, codexHome: t.TempDir()}, root
 }
 
 func call(e env, args ...string) result {

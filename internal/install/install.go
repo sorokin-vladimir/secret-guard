@@ -1,0 +1,139 @@
+// Package install writes a native.Plan into the hosts' config files. It never
+// drops what is already there: Claude Code settings are merged key by key,
+// and the Codex profile lives in one marked block that is replaced whole.
+package install
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/sorokin-vladimir/secret-guard/internal/native"
+	"github.com/sorokin-vladimir/secret-guard/internal/ojson"
+)
+
+// Claude merges plan into a Claude Code settings.json. data may be empty.
+func Claude(data []byte, plan native.Plan) ([]byte, bool, error) {
+	obj := ojson.NewObject()
+	if len(strings.TrimSpace(string(data))) > 0 {
+		v, err := ojson.Parse(data)
+		if err != nil {
+			return nil, false, fmt.Errorf("settings are not valid JSON: %w", err)
+		}
+		obj = v.(*ojson.Object)
+	}
+	obj.Child("permissions").AddStrings("deny", plan.Claude.Deny)
+	sandbox := obj.Child("sandbox")
+	sandbox.Set("enabled", true)
+	sandbox.Set("allowUnsandboxedCommands", false)
+	sandbox.Child("filesystem").AddStrings("denyWrite", plan.Claude.DenyWrite)
+
+	out, err := ojson.Encode(obj)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, string(out) != string(data), nil
+}
+
+// The marked block secret-guard owns in a Codex config.toml.
+const (
+	blockBegin  = "# >>> secret-guard: managed block, edits are overwritten >>>"
+	blockEnd    = "# <<< secret-guard <<<"
+	profileName = "secret-guard"
+)
+
+// Codex writes plan as a permission profile at the top of a Codex config.toml,
+// replacing an earlier secret-guard block. data may be empty.
+func Codex(data []byte, plan native.Plan) ([]byte, bool, error) {
+	rest, err := withoutBlock(string(data))
+	if err != nil {
+		return nil, false, err
+	}
+	if err := checkConflicts(rest); err != nil {
+		return nil, false, err
+	}
+	out := block(plan)
+	if trimmed := strings.TrimLeft(rest, "\n"); trimmed != "" {
+		out += "\n" + trimmed
+	}
+	var check map[string]any
+	if _, err := toml.Decode(out, &check); err != nil {
+		return nil, false, fmt.Errorf("the merged config would not be valid TOML: %w", err)
+	}
+	return []byte(out), out != string(data), nil
+}
+
+func block(plan native.Plan) string {
+	var b strings.Builder
+	b.WriteString(blockBegin + "\n")
+	fmt.Fprintf(&b, "default_permissions = %q\n\n", profileName)
+	fmt.Fprintf(&b, "[permissions.%s]\n", profileName)
+	b.WriteString("extends = \":workspace\"\n\n")
+	fmt.Fprintf(&b, "[permissions.%s.filesystem.\":workspace_roots\"]\n", profileName)
+	seen := map[native.Entry]bool{}
+	for _, e := range plan.Codex {
+		if seen[e] {
+			continue
+		}
+		seen[e] = true
+		fmt.Fprintf(&b, "%s = %s\n", strconv.Quote(e.Path), strconv.Quote(e.Access))
+	}
+	b.WriteString(blockEnd + "\n")
+	return b.String()
+}
+
+func withoutBlock(s string) (string, error) {
+	start := strings.Index(s, blockBegin)
+	if start < 0 {
+		return s, nil
+	}
+	end := strings.Index(s[start:], blockEnd)
+	if end < 0 {
+		return "", errors.New("the secret-guard block has no end marker; fix the file by hand")
+	}
+	end += start + len(blockEnd)
+	if end < len(s) && s[end] == '\n' {
+		end++
+	}
+	return s[:start] + s[end:], nil
+}
+
+// checkConflicts refuses a config that already picks its own sandbox policy:
+// two policies cannot both apply, and silently replacing one is worse.
+func checkConflicts(rest string) error {
+	var cfg map[string]any
+	if _, err := toml.Decode(rest, &cfg); err != nil {
+		return fmt.Errorf("config is not valid TOML: %w", err)
+	}
+	for _, key := range []string{"default_permissions", "sandbox_mode", "sandbox_workspace_write"} {
+		if _, ok := cfg[key]; ok {
+			return fmt.Errorf("config already sets %s; secret-guard needs its own permission profile, remove it or merge by hand", key)
+		}
+	}
+	if perms, ok := cfg["permissions"].(map[string]any); ok {
+		if _, ok := perms[profileName]; ok {
+			return fmt.Errorf("config already defines [permissions.%s] outside the managed block", profileName)
+		}
+	}
+	return nil
+}
+
+// Trusted reports whether a Codex user config marks root as a trusted project.
+// Without trust Codex ignores the project's .codex/config.toml.
+func Trusted(userConfig []byte, roots ...string) bool {
+	var cfg struct {
+		Projects map[string]struct {
+			TrustLevel string `toml:"trust_level"`
+		} `toml:"projects"`
+	}
+	if _, err := toml.Decode(string(userConfig), &cfg); err != nil {
+		return false
+	}
+	return slices.ContainsFunc(roots, func(root string) bool {
+		return cfg.Projects[root].TrustLevel == "trusted"
+	})
+}

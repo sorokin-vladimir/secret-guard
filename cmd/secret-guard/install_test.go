@@ -1,0 +1,117 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func read(t *testing.T, p string) string {
+	t.Helper()
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestInstallClaudeWritesProjectSettings(t *testing.T) {
+	e, root := setup(t)
+	r := call(e, "install", "--host", "claude")
+	if r.code != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	s := read(t, filepath.Join(root, ".claude/settings.json"))
+	for _, want := range []string{`"Read(**/.env)"`, `"enabled": true`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if !strings.Contains(r.stdout, ".claude/settings.json") {
+		t.Errorf("report names the file: %q", r.stdout)
+	}
+}
+
+func TestInstallTwiceReportsNoChange(t *testing.T) {
+	e, _ := setup(t)
+	call(e, "install", "--host", "claude")
+	r := call(e, "install", "--host", "claude")
+	if r.code != 0 || !strings.Contains(r.stdout, "up to date") {
+		t.Errorf("got %+v", r)
+	}
+}
+
+func TestInstallDryRunWritesNothing(t *testing.T) {
+	e, root := setup(t)
+	r := call(e, "install", "--host", "codex", "--dry-run")
+	if r.code != 0 || !strings.Contains(r.stdout, "default_permissions") {
+		t.Fatalf("got %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".codex/config.toml")); err == nil {
+		t.Error("dry run must not write")
+	}
+}
+
+func TestInstallCodexExplainsMissingTrust(t *testing.T) {
+	e, root := setup(t)
+	r := call(e, "install", "--host", "codex")
+	if r.code != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	if !strings.Contains(read(t, filepath.Join(root, ".codex/config.toml")), `"**/.env" = "deny"`) {
+		t.Error("profile not written")
+	}
+	if !strings.Contains(r.stdout, "not trusted") || !strings.Contains(r.stdout, "global") {
+		t.Errorf("must explain what missing trust means: %q", r.stdout)
+	}
+}
+
+func TestInstallCodexTrustedProjectHasNoWarning(t *testing.T) {
+	e, root := setup(t)
+	trust := "[projects." + quote(root) + "]\ntrust_level = \"trusted\"\n"
+	if err := os.WriteFile(filepath.Join(e.codexHome, "config.toml"), []byte(trust), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := call(e, "install", "--host", "codex")
+	if r.code != 0 || strings.Contains(r.stdout, "not trusted") {
+		t.Errorf("got %+v", r)
+	}
+}
+
+func TestInstallReportsSkippedHomePatternsForCodex(t *testing.T) {
+	e, _ := setup(t)
+	r := call(e, "install", "--host", "codex", "--dry-run")
+	if !strings.Contains(r.stdout, "~/.aws/credentials") {
+		t.Errorf("home patterns left out of the project profile are listed: %q", r.stdout)
+	}
+}
+
+func TestInstallNeedsAKnownHost(t *testing.T) {
+	e, _ := setup(t)
+	if r := call(e, "install"); r.code != 2 {
+		t.Errorf("got %+v", r)
+	}
+	if r := call(e, "install", "--host", "vim"); r.code != 2 {
+		t.Errorf("got %+v", r)
+	}
+}
+
+func TestInstallRefusesToClobberBrokenSettings(t *testing.T) {
+	e, root := setup(t)
+	p := filepath.Join(root, ".claude/settings.json")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(`{"broken": `), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if r := call(e, "install", "--host", "claude"); r.code != 2 {
+		t.Errorf("got %+v", r)
+	}
+	if read(t, p) != `{"broken": ` {
+		t.Error("the broken file must stay as it was")
+	}
+}
+
+func quote(s string) string { return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"` }
