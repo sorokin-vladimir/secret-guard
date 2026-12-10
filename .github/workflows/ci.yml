@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs the same checks before it publishes.
+  workflow_call:
 
 permissions: {}
 
@@ -69,3 +71,7 @@ jobs:
         run: mise run secrets
       - name: typos
         run: mise run typos
+      - name: shellcheck
+        run: mise run shellcheck
+      - name: release config
+        run: mise run release-config

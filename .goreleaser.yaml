@@ -1,0 +1,51 @@
+version: 2
+
+builds:
+  - main: ./cmd/secret-guard/
+    binary: secret-guard
+    env:
+      - CGO_ENABLED=0
+    goos: [darwin, linux, windows]
+    goarch: [amd64, arm64]
+    ldflags:
+      - -s -w
+      - -X main.version={{ .Version }}
+
+archives:
+  - formats: [tar.gz]
+    # Windows users get a .zip with secret-guard.exe.
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    # No version in the name: scripts/update-formula.sh looks the files up by
+    # these names in checksums.txt.
+    name_template: "secret-guard_{{ .Os }}_{{ .Arch }}"
+    files:
+      - LICENSE
+      - README.md
+      - README.ru.md
+
+checksum:
+  name_template: "checksums.txt"
+
+# Keyless cosign signature over the checksums file (GitHub OIDC in CI).
+signs:
+  - cmd: cosign
+    signature: "${artifact}.sigstore.json"
+    args:
+      - sign-blob
+      - "--bundle=${signature}"
+      - "${artifact}"
+      - "--yes"
+    artifacts: checksum
+    output: true
+
+sboms:
+  - artifacts: archive
+
+# Release notes come from git-cliff (--release-notes in the release workflow).
+changelog:
+  disable: true
+
+release:
+  prerelease: auto

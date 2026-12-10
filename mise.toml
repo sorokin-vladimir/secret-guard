@@ -5,6 +5,9 @@ lefthook = "2.3.2"
 "aqua:jdx/jactionlint" = "2.7.1"
 "aqua:betterleaks/betterleaks" = "1.10.1"
 "aqua:crate-ci/typos" = "1.53.0"
+shellcheck = "0.12.0"
+goreleaser = "2.20.5"
+git-cliff = "2.14.2"
 
 [tasks.build]
 description = "Build the binary"
@@ -38,8 +41,20 @@ run = "jactionlint"
 description = "Compile every test package for Windows, to catch build breaks without a Windows machine"
 run = "GOOS=windows GOARCH=amd64 go vet ./..."
 
+[tasks.shellcheck]
+description = "Lint the shell scripts"
+run = "shellcheck scripts/*.sh"
+
+[tasks.release-config]
+description = "Validate the GoReleaser config"
+run = "goreleaser check"
+
+[tasks.release-notes]
+description = "Preview the notes of the next release"
+run = "git cliff --unreleased --strip header"
+
 [tasks.check]
-description = "Full check: vet, lint, test, Windows build, actions, secrets, typos"
+description = "Full check: vet, lint, test, Windows build, actions, secrets, typos, scripts, release config"
 run = [
   "go vet ./...",
   "golangci-lint run ./...",
@@ -48,4 +63,6 @@ run = [
   { task = "actions" },
   { task = "secrets" },
   { task = "typos" },
+  { task = "shellcheck" },
+  { task = "release-config" },
 ]

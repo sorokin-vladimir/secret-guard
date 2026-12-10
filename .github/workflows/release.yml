@@ -1,0 +1,88 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+# A newer tag waits for the running release instead of cancelling it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # The full CI gates the release: a broken tag is never shipped.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
+  release:
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # HOMEBREW_TAP_TOKEN is a secret of this environment only.
+    environment: release
+    # contents to create the release, id-token for keyless cosign and the
+    # provenance attestation, attestations to store that attestation.
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # git-cliff needs every commit and tag to write the notes.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # goreleaser and git-cliff at the versions mise.toml pins. No cache: a
+      # poisoned entry could reach the published release.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          cache: false
+          install_args: goreleaser git-cliff
+
+      # The plugin manifests carry the version Claude Code uses to offer an
+      # update, so they must match the tag (a prerelease tag by its base).
+      - name: Versions match the tag
+        run: |
+          want="${GITHUB_REF_NAME#v}"
+          want="${want%%-*}"
+          for f in plugins/secret-guard/.claude-plugin/plugin.json plugins/secret-guard/.codex-plugin/plugin.json; do
+            got=$(jq -r .version "$f")
+            if [ "$got" != "$want" ]; then
+              echo "::error file=$f::version $got does not match tag $GITHUB_REF_NAME"
+              exit 1
+            fi
+          done
+
+      - name: Release notes
+        run: git cliff --latest --strip header -o RELEASE_NOTES.md
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+
+      - name: Publish release
+        run: goreleaser release --clean --release-notes RELEASE_NOTES.md
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # Provenance for every file checksums.txt lists, so
+      # `gh attestation verify` covers exactly what cosign signed.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: dist/checksums.txt
+
+      # Safe to re-run: the script pushes only when the formula changed.
+      - name: Update Homebrew formula
+        run: bash scripts/update-formula.sh "$GITHUB_REF_NAME"
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
