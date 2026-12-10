@@ -42,6 +42,7 @@ const (
 	CheckCodex       = "codex"
 	CheckCodexTrust  = "codex-trust"
 	CheckCodexProbe  = "codex-probe"
+	CheckHooks       = "hooks"
 	CheckCommitted   = "committed"
 	CheckUncovered   = "uncovered"
 	CheckEnvironment = "environment"
@@ -83,6 +84,9 @@ func Run(e Env) []Finding {
 	var out []Finding
 	out = append(out, claude(e, plan))
 	out = append(out, codex(e, plan, files)...)
+	if f, ok := hooks(e); ok {
+		out = append(out, f)
+	}
 	if f, ok := committed(e); ok {
 		out = append(out, f)
 	}
@@ -199,6 +203,45 @@ func probe(e Env, files []string) Finding {
 	return Finding{OK, CheckCodexProbe, fmt.Sprintf("the Codex sandbox refused to read every protected file in the project (%d)", len(targets))}
 }
 
+// hooks checks that each set-up host carries secret-guard's PreToolUse and
+// PostToolUse hooks: at the default level they are the main protection.
+func hooks(e Env) (Finding, bool) {
+	files := []struct{ host, rel, flag string }{
+		{"Claude Code", filepath.Join(".claude", "settings.json"), "claude"},
+		{"Codex", filepath.Join(".codex", "hooks.json"), "codex"},
+	}
+	var present, missing []string
+	for _, f := range files {
+		data, err := os.ReadFile(filepath.Join(e.Root, f.rel))
+		if err != nil {
+			if f.flag == "codex" && fileExists(filepath.Join(e.Root, ".codex", "config.toml")) {
+				missing = append(missing, f.host+" (run secret-guard install --host codex)")
+			}
+			continue
+		}
+		present = append(present, f.host)
+		if !install.HasHooks(data) {
+			missing = append(missing, f.host+" (run secret-guard install --host "+f.flag+")")
+		}
+	}
+	if len(missing) > 0 {
+		return Finding{Fail, CheckHooks, "hooks missing for " + strings.Join(missing, ", ")}, true
+	}
+	if len(present) == 0 {
+		return Finding{}, false
+	}
+	detail := "hooks in place for " + strings.Join(present, ", ")
+	if slices.Contains(present, "Codex") {
+		detail += "; Codex runs them only after you trust them in /hooks"
+	}
+	return Finding{OK, CheckHooks, detail}, true
+}
+
+func fileExists(p string) bool {
+	_, err := os.Stat(p)
+	return err == nil
+}
+
 func committed(e Env) (Finding, bool) {
 	if e.Tracked == nil {
 		return Finding{}, false
@@ -242,13 +285,11 @@ func uncovered(e Env, files []string) Finding {
 	return Finding{OK, CheckUncovered, "no unprotected files that look like secrets"}
 }
 
-var secretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)`)
-
 func environment(e Env) Finding {
 	var names []string
 	for _, kv := range e.Environ {
 		name, _, _ := strings.Cut(kv, "=")
-		if secretName.MatchString(name) {
+		if rules.SecretName.MatchString(name) {
 			names = append(names, name)
 		}
 	}

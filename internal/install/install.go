@@ -40,6 +40,7 @@ func Claude(data []byte, plan native.Plan, level Level) ([]byte, bool, error) {
 		obj = v.(*ojson.Object)
 	}
 	obj.Child("permissions").AddStrings("deny", plan.Claude.Deny)
+	addClaudeHooks(obj)
 	if level == Strict {
 		sandbox := obj.Child("sandbox")
 		sandbox.Set("enabled", true)

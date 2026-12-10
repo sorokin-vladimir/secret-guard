@@ -196,6 +196,59 @@ func TestCodexRefusesAConflictingPolicy(t *testing.T) {
 	}
 }
 
+func TestClaudeAddsFailClosedHooks(t *testing.T) {
+	out, _, err := Claude(nil, plan(), Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{`"PreToolUse"`, `"PostToolUse"`, `"secret-guard hook --host claude"`, `"onFailure": "block"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s in\n%s", want, s)
+		}
+	}
+}
+
+func TestClaudeKeepsUserHooksAndReplacesOurs(t *testing.T) {
+	src := `{"hooks": {"PreToolUse": [
+  {"matcher": "Bash", "hooks": [{"type": "command", "command": "my-linter"}]},
+  {"matcher": "Bash", "hooks": [{"type": "command", "command": "secret-guard hook --host claude --old-flag"}]}
+]}}`
+	out, _, err := Claude([]byte(src), plan(), Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	if !strings.Contains(s, "my-linter") {
+		t.Error("the user's hook must stay")
+	}
+	if strings.Contains(s, "--old-flag") || strings.Count(s, "secret-guard hook --host claude") != 2 {
+		t.Errorf("our hook entry is replaced, one per event:\n%s", s)
+	}
+}
+
+func TestCodexHooksFile(t *testing.T) {
+	out, changed, err := CodexHooks(nil)
+	if err != nil || !changed {
+		t.Fatalf("changed=%v err=%v", changed, err)
+	}
+	s := string(out)
+	for _, want := range []string{`"PreToolUse"`, `"PostToolUse"`, `^(Bash|apply_patch)$`, "secret-guard hook --host codex", "exit 2"} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %s in\n%s", want, s)
+		}
+	}
+	again, changed, err := CodexHooks(out)
+	if err != nil || changed || string(again) != s {
+		t.Errorf("second run changes nothing: changed=%v err=%v", changed, err)
+	}
+	user := `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "notify"}]}]}}`
+	merged, _, err := CodexHooks([]byte(user))
+	if err != nil || !strings.Contains(string(merged), "notify") {
+		t.Errorf("user hooks stay: %v\n%s", err, merged)
+	}
+}
+
 func TestCodexTrust(t *testing.T) {
 	cfg := []byte("[projects.\"/work/app\"]\ntrust_level = \"trusted\"\n\n[projects.\"/work/other\"]\ntrust_level = \"untrusted\"\n")
 	if !Trusted(cfg, "/work/app") {

@@ -123,6 +123,24 @@ func TestClaudeRulesGoStaleWhenAnExpandedFileAppears(t *testing.T) {
 	expect(t, Run(f.env), CheckClaude, Fail, ".env.uat", "install --host claude")
 }
 
+func TestClaudeHooksMissing(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installClaude(install.Default)
+	f.write(".claude/settings.json", `{"permissions": {"deny": []}}`)
+	expect(t, Run(f.env), CheckHooks, Fail, "Claude Code", "install --host claude")
+}
+
+func TestHooksPresent(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installClaude(install.Default)
+	out, _, err := install.CodexHooks(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(".codex/hooks.json", string(out))
+	expect(t, Run(f.env), CheckHooks, OK, "/hooks")
+}
+
 func TestCodexProfileMissingRules(t *testing.T) {
 	f := newFixture(t, ".env")
 	f.installCodex()

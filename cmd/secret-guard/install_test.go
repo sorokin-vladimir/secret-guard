@@ -181,4 +181,39 @@ func TestDoctorFailsOnStaleRules(t *testing.T) {
 	}
 }
 
+func TestInstallCodexWritesHooksEvenForFullAccess(t *testing.T) {
+	e, root := setup(t)
+	if err := os.WriteFile(filepath.Join(e.codexHome, "config.toml"), []byte("sandbox_mode = \"danger-full-access\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := call(e, "install", "--host", "codex")
+	if r.code != 0 {
+		t.Fatalf("got %+v", r)
+	}
+	if !strings.Contains(read(t, filepath.Join(root, ".codex/hooks.json")), "secret-guard hook --host codex") {
+		t.Error("hooks are the protection left for a full-access user")
+	}
+	if !strings.Contains(r.stdout, "/hooks") {
+		t.Errorf("must say that Codex asks to review new hooks: %q", r.stdout)
+	}
+}
+
+func TestHookCommandDeniesARead(t *testing.T) {
+	e, root := setup(t)
+	in := `{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"bash -c 'cat .env'"},"cwd":` + quote(root) + `}`
+	var out, errOut strings.Builder
+	code := runWithInput([]string{"hook", "--host", "claude"}, e, strings.NewReader(in), &out, &errOut)
+	if code != 0 || !strings.Contains(out.String(), `"permissionDecision":"deny"`) {
+		t.Errorf("code=%d out=%s err=%s", code, out.String(), errOut.String())
+	}
+}
+
+func TestHookCommandFailsClosedOnBadInput(t *testing.T) {
+	e, _ := setup(t)
+	var out, errOut strings.Builder
+	if code := runWithInput([]string{"hook", "--host", "codex"}, e, strings.NewReader("not json"), &out, &errOut); code != 2 {
+		t.Errorf("a broken event must block, got %d", code)
+	}
+}
+
 func quote(s string) string { return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"` }
