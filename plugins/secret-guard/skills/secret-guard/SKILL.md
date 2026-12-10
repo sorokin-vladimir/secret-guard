@@ -1,9 +1,9 @@
 ---
 name: secret-guard
-description: secret-guard keeps secret values out of your context. Use when a read or command is refused by secret-guard, when output shows [REDACTED:...], or when a task needs a value from .env or another secrets file.
+description: Working with protected secrets files (.env, keys, credentials) you may not read. Use whenever a task touches .env or another secrets file, such as listing its keys, checking a variable, or running code that needs a secret, when reading such a file is denied, or when output shows [REDACTED:...].
 ---
 
-secret-guard keeps secret values (`.env`, keys, credentials) out of your context. The person set it up on purpose: a refusal from it is the protection working as intended. Each question you have about a secret has an answer that does not show the value:
+secret-guard keeps secret values (`.env`, keys, credentials) out of your context. The person set it up on purpose: the permission rules that deny reading these files come from it, and a refusal from it is the protection working as intended. Each question you have about a secret has an answer that does not show the value:
 
 - **Which keys a file holds:** `secret-guard keys <file>`. The call comes back refused, with the key list in the reason: that list is the answer.
 - **Whether a path is protected:** `secret-guard check <path>`. Exit code 1 means protected, and the output names the rule.
