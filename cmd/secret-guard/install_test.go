@@ -23,13 +23,49 @@ func TestInstallClaudeWritesProjectSettings(t *testing.T) {
 		t.Fatalf("got %+v", r)
 	}
 	s := read(t, filepath.Join(root, ".claude/settings.json"))
-	for _, want := range []string{`"Read(**/.env)"`, `"enabled": true`} {
+	for _, want := range []string{`"Read(**/.env)"`, `"Edit(/.sorokin-skills.toml)"`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %s", want)
 		}
 	}
 	if !strings.Contains(r.stdout, ".claude/settings.json") {
 		t.Errorf("report names the file: %q", r.stdout)
+	}
+}
+
+func TestInstallClaudeDefaultKeepsSandboxOff(t *testing.T) {
+	e, root := setup(t)
+	call(e, "install", "--host", "claude")
+	if s := read(t, filepath.Join(root, ".claude/settings.json")); strings.Contains(s, "sandbox") {
+		t.Errorf("the default level must not touch the sandbox:\n%s", s)
+	}
+}
+
+func TestInstallClaudeStrictTurnsSandboxOn(t *testing.T) {
+	e, root := setup(t)
+	r := call(e, "install", "--host", "claude", "--strict")
+	if r.code != 0 || !strings.Contains(read(t, filepath.Join(root, ".claude/settings.json")), `"enabled": true`) {
+		t.Errorf("got %+v", r)
+	}
+}
+
+func TestInstallCodexDefaultSkipsFullAccess(t *testing.T) {
+	e, root := setup(t)
+	if err := os.WriteFile(filepath.Join(e.codexHome, "config.toml"), []byte("sandbox_mode = \"danger-full-access\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := call(e, "install", "--host", "codex")
+	if r.code != 0 || !strings.Contains(r.stdout, "without a sandbox") {
+		t.Errorf("got %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".codex/config.toml")); err == nil {
+		t.Error("the default level must not switch a full-access user to the sandbox")
+	}
+	if r := call(e, "install", "--host", "codex", "--strict"); r.code != 0 {
+		t.Errorf("strict writes the profile anyway: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".codex/config.toml")); err != nil {
+		t.Error("strict must write the profile")
 	}
 }
 
@@ -111,6 +147,37 @@ func TestInstallRefusesToClobberBrokenSettings(t *testing.T) {
 	}
 	if read(t, p) != `{"broken": ` {
 		t.Error("the broken file must stay as it was")
+	}
+}
+
+func TestDoctorPassesAfterInstall(t *testing.T) {
+	e, _ := setup(t)
+	call(e, "install", "--host", "claude")
+	r := call(e, "doctor")
+	if r.code != 0 || !strings.Contains(r.stdout, "claude") {
+		t.Errorf("got %+v", r)
+	}
+	if strings.Contains(r.stdout+r.stderr, "hunter2") {
+		t.Error("doctor must never print secret values")
+	}
+}
+
+func TestDoctorFailsOnStaleRules(t *testing.T) {
+	e, root := setup(t)
+	cfg := "[secret_guard]\nprotect = [\".env.*\"]\n"
+	if err := os.WriteFile(filepath.Join(root, ".sorokin-skills.toml"), []byte(cfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".env.qa"), []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	call(e, "install", "--host", "claude")
+	if err := os.WriteFile(filepath.Join(root, ".env.uat"), []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := call(e, "doctor")
+	if r.code != 1 || !strings.Contains(r.stdout, ".env.uat") {
+		t.Errorf("got %+v", r)
 	}
 }
 

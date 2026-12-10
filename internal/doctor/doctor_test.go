@@ -1,0 +1,229 @@
+package doctor
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/sorokin-vladimir/secret-guard/internal/install"
+	"github.com/sorokin-vladimir/secret-guard/internal/native"
+	"github.com/sorokin-vladimir/secret-guard/internal/rules"
+)
+
+type fixture struct {
+	t       *testing.T
+	root    string
+	env     Env
+	tracked map[string]bool
+}
+
+func newFixture(t *testing.T, files ...string) *fixture {
+	t.Helper()
+	root, home := t.TempDir(), t.TempDir()
+	f := &fixture{t: t, root: root, tracked: map[string]bool{}}
+	for _, name := range files {
+		f.write(name, "x")
+	}
+	set := rules.New(root, home, rules.DefaultProtect(), rules.DefaultAllow())
+	f.env = Env{
+		Root:      root,
+		CodexHome: t.TempDir(),
+		Set:       set,
+		Tracked:   func(rel string) bool { return f.tracked[filepath.ToSlash(rel)] },
+	}
+	return f
+}
+
+func (f *fixture) write(rel, text string) {
+	f.t.Helper()
+	p := filepath.Join(f.root, rel)
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) plan() native.Plan {
+	f.t.Helper()
+	p, err := native.Build(f.env.Set)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return p
+}
+
+func (f *fixture) installClaude(level install.Level) {
+	f.t.Helper()
+	out, _, err := install.Claude(nil, f.plan(), level)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(".claude/settings.json", string(out))
+}
+
+func (f *fixture) installCodex() {
+	f.t.Helper()
+	out, _, err := install.Codex(nil, f.plan())
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write(".codex/config.toml", string(out))
+}
+
+func find(findings []Finding, check string) (Finding, bool) {
+	for _, x := range findings {
+		if x.Check == check {
+			return x, true
+		}
+	}
+	return Finding{}, false
+}
+
+func expect(t *testing.T, findings []Finding, check string, status Status, words ...string) {
+	t.Helper()
+	got, ok := find(findings, check)
+	if !ok {
+		t.Fatalf("no %s finding in %+v", check, findings)
+	}
+	if got.Status != status {
+		t.Errorf("%s: status %v, want %v (%s)", check, got.Status, status, got.Detail)
+	}
+	for _, w := range words {
+		if !strings.Contains(got.Detail, w) {
+			t.Errorf("%s: %q lacks %q", check, got.Detail, w)
+		}
+	}
+}
+
+func TestClaudeNotInstalled(t *testing.T) {
+	f := newFixture(t, ".env")
+	expect(t, Run(f.env), CheckClaude, Warn, "install --host claude")
+}
+
+func TestClaudeInstalledAtDefaultLevel(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installClaude(install.Default)
+	expect(t, Run(f.env), CheckClaude, OK, "default")
+}
+
+func TestClaudeStrictLevelIsReported(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installClaude(install.Strict)
+	expect(t, Run(f.env), CheckClaude, OK, "strict")
+}
+
+func TestClaudeRulesGoStaleWhenAnExpandedFileAppears(t *testing.T) {
+	f := newFixture(t, ".env.qa", ".env.example")
+	f.env.Set = f.env.Set.With([]string{".env.*"}, nil, "project")
+	f.installClaude(install.Default)
+	f.write(".env.uat", "x")
+	expect(t, Run(f.env), CheckClaude, Fail, ".env.uat", "install --host claude")
+}
+
+func TestCodexProfileMissingRules(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installCodex()
+	f.env.Set = f.env.Set.With([]string{"deploy/**"}, nil, "project")
+	expect(t, Run(f.env), CheckCodex, Fail, "install --host codex")
+}
+
+func TestCodexUntrustedProjectIsExplained(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installCodex()
+	expect(t, Run(f.env), CheckCodexTrust, Warn, "not trusted", "global")
+}
+
+func TestCodexProbeCatchesAReadableSecret(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installCodex()
+	f.trust()
+	f.env.CodexProbe = func(file string) (bool, error) { return true, nil }
+	expect(t, Run(f.env), CheckCodexProbe, Fail, ".env")
+}
+
+func TestCodexProbePasses(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installCodex()
+	f.trust()
+	var probed []string
+	f.env.CodexProbe = func(file string) (bool, error) { probed = append(probed, file); return false, nil }
+	expect(t, Run(f.env), CheckCodexProbe, OK)
+	if len(probed) == 0 || probed[0] != ".env" {
+		t.Errorf("probed %v", probed)
+	}
+}
+
+func TestCodexFullAccessUserIsTold(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.writeCodexUser("sandbox_mode = \"danger-full-access\"\n")
+	expect(t, Run(f.env), CheckCodex, Warn, "without a sandbox")
+}
+
+func TestUncommittedSettingsWarn(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installClaude(install.Default)
+	expect(t, Run(f.env), CheckCommitted, Warn, ".claude/settings.json")
+	f.tracked[".claude/settings.json"] = true
+	expect(t, Run(f.env), CheckCommitted, OK)
+}
+
+func TestCommittedIsSilentWithNothingToCommit(t *testing.T) {
+	f := newFixture(t, ".env")
+	if got, ok := find(Run(f.env), CheckCommitted); ok {
+		t.Errorf("no settings yet, nothing to report: %+v", got)
+	}
+}
+
+func TestUncoveredSecretLookingFiles(t *testing.T) {
+	f := newFixture(t, ".env", ".env.uat", "config/db-credentials.json", ".env.example", "src/main.go")
+	got, ok := find(Run(f.env), CheckUncovered)
+	if !ok || got.Status != Warn {
+		t.Fatalf("got %+v", got)
+	}
+	for _, w := range []string{".env.uat", "config/db-credentials.json"} {
+		if !strings.Contains(got.Detail, w) {
+			t.Errorf("missing %s in %q", w, got.Detail)
+		}
+	}
+	for _, w := range []string{".env.example", "main.go", ".env,"} {
+		if strings.Contains(got.Detail, w) {
+			t.Errorf("%s must not be listed: %q", w, got.Detail)
+		}
+	}
+}
+
+func TestSecretEnvironmentNamesOnly(t *testing.T) {
+	f := newFixture(t)
+	f.env.Environ = []string{"GITHUB_TOKEN=hunter2", "PATH=/bin", "DB_PASSWORD=x", "OPENAI_API_KEY=y", "HOME=/h"}
+	got, ok := find(Run(f.env), CheckEnvironment)
+	if !ok || got.Status != Warn {
+		t.Fatalf("got %+v", got)
+	}
+	if strings.Contains(got.Detail, "hunter2") {
+		t.Fatal("values must never be shown")
+	}
+	for _, w := range []string{"GITHUB_TOKEN", "DB_PASSWORD", "OPENAI_API_KEY"} {
+		if !strings.Contains(got.Detail, w) {
+			t.Errorf("missing %s", w)
+		}
+	}
+	if strings.Contains(got.Detail, "PATH") {
+		t.Error("PATH is not a secret")
+	}
+}
+
+func (f *fixture) trust() {
+	f.writeCodexUser("[projects." + quote(f.root) + "]\ntrust_level = \"trusted\"\n")
+}
+
+func (f *fixture) writeCodexUser(text string) {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.env.CodexHome, "config.toml"), []byte(text), 0o600); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func quote(s string) string { return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"` }

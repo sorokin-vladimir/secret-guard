@@ -16,8 +16,21 @@ import (
 	"github.com/sorokin-vladimir/secret-guard/internal/ojson"
 )
 
+// Level is how far install goes.
+type Level int
+
+// Protection levels.
+const (
+	// Default adds protection without changing how the agent works: the
+	// user's sandbox choice stays as it is.
+	Default Level = iota
+	// Strict also turns the Claude Code sandbox on and forces the Codex
+	// profile, at the cost of network prompts and tools that need exceptions.
+	Strict
+)
+
 // Claude merges plan into a Claude Code settings.json. data may be empty.
-func Claude(data []byte, plan native.Plan) ([]byte, bool, error) {
+func Claude(data []byte, plan native.Plan, level Level) ([]byte, bool, error) {
 	obj := ojson.NewObject()
 	if len(strings.TrimSpace(string(data))) > 0 {
 		v, err := ojson.Parse(data)
@@ -27,10 +40,12 @@ func Claude(data []byte, plan native.Plan) ([]byte, bool, error) {
 		obj = v.(*ojson.Object)
 	}
 	obj.Child("permissions").AddStrings("deny", plan.Claude.Deny)
-	sandbox := obj.Child("sandbox")
-	sandbox.Set("enabled", true)
-	sandbox.Set("allowUnsandboxedCommands", false)
-	sandbox.Child("filesystem").AddStrings("denyWrite", plan.Claude.DenyWrite)
+	if level == Strict {
+		sandbox := obj.Child("sandbox")
+		sandbox.Set("enabled", true)
+		sandbox.Set("allowUnsandboxedCommands", false)
+		sandbox.Child("filesystem").AddStrings("denyWrite", plan.Claude.DenyWrite)
+	}
 
 	out, err := ojson.Encode(obj)
 	if err != nil {
@@ -120,6 +135,19 @@ func checkConflicts(rest string) error {
 		}
 	}
 	return nil
+}
+
+// Sandboxed reports whether a Codex user config leaves the sandbox on, which
+// is the Codex default. A read ban in a permission profile needs it.
+func Sandboxed(userConfig []byte) bool {
+	var cfg struct {
+		SandboxMode        string `toml:"sandbox_mode"`
+		DefaultPermissions string `toml:"default_permissions"`
+	}
+	if _, err := toml.Decode(string(userConfig), &cfg); err != nil {
+		return true
+	}
+	return cfg.SandboxMode != "danger-full-access" && cfg.DefaultPermissions != ":danger-full-access"
 }
 
 // Trusted reports whether a Codex user config marks root as a trusted project.

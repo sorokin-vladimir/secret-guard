@@ -24,7 +24,7 @@ func plan() native.Plan {
 }
 
 func TestClaudeIntoEmptyFile(t *testing.T) {
-	out, changed, err := Claude(nil, plan())
+	out, changed, err := Claude(nil, plan(), Strict)
 	if err != nil || !changed {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
@@ -46,7 +46,7 @@ func TestClaudeKeepsForeignSettingsAndOrder(t *testing.T) {
   "env": {"FOO": "1"}
 }
 `
-	out, changed, err := Claude([]byte(src), plan())
+	out, changed, err := Claude([]byte(src), plan(), Strict)
 	if err != nil || !changed {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
@@ -65,18 +65,18 @@ func TestClaudeKeepsForeignSettingsAndOrder(t *testing.T) {
 }
 
 func TestClaudeSecondRunChangesNothing(t *testing.T) {
-	first, _, err := Claude(nil, plan())
+	first, _, err := Claude(nil, plan(), Strict)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, changed, err := Claude(first, plan())
+	second, changed, err := Claude(first, plan(), Strict)
 	if err != nil || changed || string(second) != string(first) {
 		t.Errorf("changed=%v err=%v", changed, err)
 	}
 }
 
-func TestClaudeTurnsSandboxBackOn(t *testing.T) {
-	out, _, err := Claude([]byte(`{"sandbox": {"enabled": false, "allowUnsandboxedCommands": true}}`), plan())
+func TestClaudeStrictTurnsSandboxBackOn(t *testing.T) {
+	out, _, err := Claude([]byte(`{"sandbox": {"enabled": false, "allowUnsandboxedCommands": true}}`), plan(), Strict)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,8 +85,42 @@ func TestClaudeTurnsSandboxBackOn(t *testing.T) {
 	}
 }
 
+func TestClaudeDefaultLeavesTheSandboxAlone(t *testing.T) {
+	out, _, err := Claude(nil, plan(), Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	if !strings.Contains(s, `"Read(**/.env)"`) || strings.Contains(s, "sandbox") {
+		t.Errorf("default level writes permission rules only:\n%s", s)
+	}
+	kept, _, err := Claude([]byte(`{"sandbox": {"enabled": false}}`), plan(), Default)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(kept), `"enabled": false`) {
+		t.Errorf("the user's sandbox choice stays:\n%s", kept)
+	}
+}
+
+func TestCodexSandboxedReadsTheUserMode(t *testing.T) {
+	for _, user := range []string{
+		"sandbox_mode = \"danger-full-access\"\n",
+		"default_permissions = \":danger-full-access\"\n",
+	} {
+		if Sandboxed([]byte(user)) {
+			t.Errorf("%q runs without a sandbox", user)
+		}
+	}
+	for _, user := range []string{"", "sandbox_mode = \"workspace-write\"\n", "model = \"x\"\n"} {
+		if !Sandboxed([]byte(user)) {
+			t.Errorf("%q runs in the sandbox (Codex default)", user)
+		}
+	}
+}
+
 func TestClaudeRejectsBrokenJSON(t *testing.T) {
-	if _, _, err := Claude([]byte(`{"permissions": `), plan()); err == nil {
+	if _, _, err := Claude([]byte(`{"permissions": `), plan(), Default); err == nil {
 		t.Error("a broken settings file must not be overwritten")
 	}
 }

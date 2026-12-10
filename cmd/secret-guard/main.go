@@ -19,10 +19,12 @@ const usage = `usage: secret-guard <command> [args]
 commands:
   check <path>...   tell whether each path is protected, and by which rule
   keys <file>       list the key names in a secrets file, without values
-  install --host claude|codex [--dry-run]
-                    write the host's read bans into this project's settings
+  install --host claude|codex [--strict] [--dry-run]
+                    write the host's read bans into this project's settings;
+                    --strict also turns the sandbox on
+  doctor            check that the protection is in place and works
 
-exit codes: 0 ok (check: nothing protected), 1 check found a protected path, 2 error
+exit codes: 0 ok, 1 check found a protected path or doctor found a failure, 2 error
 `
 
 // env is what the commands read from the outside world, so tests can set it.
@@ -30,6 +32,7 @@ type env struct {
 	cwd       string
 	home      string
 	codexHome string
+	environ   []string
 }
 
 func main() {
@@ -47,7 +50,8 @@ func main() {
 	if codexHome == "" {
 		codexHome = filepath.Join(home, ".codex")
 	}
-	os.Exit(run(os.Args[1:], env{cwd: cwd, home: home, codexHome: codexHome}, os.Stdout, os.Stderr))
+	e := env{cwd: cwd, home: home, codexHome: codexHome, environ: os.Environ()}
+	os.Exit(run(os.Args[1:], e, os.Stdout, os.Stderr))
 }
 
 func run(args []string, e env, stdout, stderr io.Writer) int {
@@ -67,6 +71,8 @@ func run(args []string, e env, stdout, stderr io.Writer) int {
 		out, err = listKeys(args[1:], e)
 	case "install":
 		out, err = installCmd(args[1:], e)
+	case "doctor":
+		out, code, err = doctorCmd(e)
 	case "help", "-h", "--help":
 		out = usage
 	default:

@@ -56,7 +56,7 @@ var skipDirs = map[string]bool{".git": true, "node_modules": true}
 
 // Build translates the protect rules of set for the project at set.Root().
 func Build(set *rules.Set) (Plan, error) {
-	files, err := projectFiles(set.Root())
+	files, err := Files(set.Root())
 	if err != nil {
 		return Plan{}, err
 	}
@@ -117,8 +117,8 @@ func coverage(set *rules.Set, rule rules.Rule, files []string) ([]string, bool) 
 	return covered, overlaps
 }
 
-// projectFiles lists the files under root, slash-separated and relative.
-func projectFiles(root string) ([]string, error) {
+// Files lists the files under root, slash-separated and relative.
+func Files(root string) ([]string, error) {
 	var out []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
