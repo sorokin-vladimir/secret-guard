@@ -18,9 +18,11 @@ The agent can still learn which keys exist: `secret-guard keys .env` prints name
 
 ## Install
 
-**Homebrew** (macOS, Linux):
+**Homebrew** (macOS, Linux). Homebrew installs from a third-party tap only after you trust it:
 
 ```sh
+brew tap sorokin-vladimir/tap
+brew trust sorokin-vladimir/tap
 brew install sorokin-vladimir/tap/secret-guard
 ```
 

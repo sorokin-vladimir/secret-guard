@@ -18,9 +18,11 @@
 
 ## Установка
 
-**Homebrew** (macOS, Linux):
+**Homebrew** (macOS, Linux). Из стороннего tap Homebrew ставит только после того, как ты ему доверишься:
 
 ```sh
+brew tap sorokin-vladimir/tap
+brew trust sorokin-vladimir/tap
 brew install sorokin-vladimir/tap/secret-guard
 ```
 
