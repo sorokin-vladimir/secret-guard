@@ -49,19 +49,8 @@ jobs:
           cache: false
           install_args: goreleaser git-cliff
 
-      # The plugin manifests carry the version Claude Code uses to offer an
-      # update, so they must match the tag (a prerelease tag by its base).
       - name: Versions match the tag
-        run: |
-          want="${GITHUB_REF_NAME#v}"
-          want="${want%%-*}"
-          for f in plugins/secret-guard/.claude-plugin/plugin.json plugins/secret-guard/.codex-plugin/plugin.json; do
-            got=$(jq -r .version "$f")
-            if [ "$got" != "$want" ]; then
-              echo "::error file=$f::version $got does not match tag $GITHUB_REF_NAME"
-              exit 1
-            fi
-          done
+        run: bash scripts/check-version.sh "$GITHUB_REF_NAME"
 
       # Outside the checkout: goreleaser refuses to release from a tree with
       # untracked files.

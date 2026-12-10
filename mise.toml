@@ -49,6 +49,10 @@ run = "shellcheck scripts/*.sh"
 description = "Validate the GoReleaser config"
 run = "goreleaser check"
 
+[tasks.release]
+description = "Cut a release: manifests, CHANGELOG, signed commit and tag (no push). Usage: mise run release <major|minor|patch|X.Y.Z>"
+run = "bash scripts/release.sh"
+
 [tasks.release-notes]
 description = "Preview the notes of the next release"
 run = "git cliff --unreleased --strip header"
