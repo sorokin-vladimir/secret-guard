@@ -141,7 +141,7 @@ func (c Context) args(args []arg, vars []string, depth int) Decision {
 	if len(args) == 0 || !args[0].lit {
 		return Decision{}
 	}
-	name := path.Base(args[0].text)
+	name := commandName(args[0].text)
 	for wrappers[name] || name == "timeout" {
 		args = args[1:]
 		if name == "timeout" && len(args) > 0 {
@@ -150,7 +150,7 @@ func (c Context) args(args []arg, vars []string, depth int) Decision {
 		if len(args) == 0 || !args[0].lit {
 			return Decision{}
 		}
-		name = path.Base(args[0].text)
+		name = commandName(args[0].text)
 	}
 	rest := args[1:]
 
@@ -357,6 +357,13 @@ func literal(w *syntax.Word) (string, bool) {
 		}
 	}
 	return b.String(), true
+}
+
+// commandName is the bare name of a command word: its last path element,
+// with either separator, and without a Windows .exe suffix.
+func commandName(word string) string {
+	base := path.Base(strings.ReplaceAll(word, `\`, "/"))
+	return strings.TrimSuffix(strings.TrimSuffix(base, ".exe"), ".EXE")
 }
 
 // unescape removes the backslashes bash removes: before any character outside

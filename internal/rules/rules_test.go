@@ -60,6 +60,21 @@ func TestRelativePathResolvesAgainstRoot(t *testing.T) {
 	}
 }
 
+func TestKindOfRecognisesWindowsDrives(t *testing.T) {
+	for pattern, want := range map[string]Kind{
+		"C:/secrets/app.key": Absolute,
+		`D:\keys\*.pem`:      Absolute,
+		"/etc/app.key":       Absolute,
+		"~/.aws/credentials": Home,
+		"secrets/**":         Anchored,
+		"*.pem":              Basename,
+	} {
+		if got := KindOf(pattern); got != want {
+			t.Errorf("%s: got %v, want %v", pattern, got, want)
+		}
+	}
+}
+
 func TestSymlinkToProtectedFileIsProtected(t *testing.T) {
 	s, root, _ := newSet(t, []string{".env"}, nil)
 	target := filepath.Join(root, ".env")
@@ -68,7 +83,7 @@ func TestSymlinkToProtectedFileIsProtected(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(target, link); err != nil {
-		t.Fatal(err)
+		t.Skipf("symlinks unavailable here (Windows without developer mode): %v", err)
 	}
 	if _, ok := s.Match(link); !ok {
 		t.Error("a symlink to .env should be protected")

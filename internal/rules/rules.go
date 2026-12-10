@@ -95,13 +95,19 @@ func KindOf(pattern string) Kind {
 	switch {
 	case strings.HasPrefix(pattern, "~/"):
 		return Home
-	case strings.HasPrefix(pattern, "/"):
+	case strings.HasPrefix(pattern, "/") || hasDrive(pattern):
 		return Absolute
 	case strings.Contains(pattern, "/"):
 		return Anchored
 	default:
 		return Basename
 	}
+}
+
+// hasDrive reports a Windows drive prefix such as "C:/" or `C:\`.
+func hasDrive(p string) bool {
+	return len(p) >= 3 && p[1] == ':' && (p[2] == '/' || p[2] == '\\') &&
+		(p[0] >= 'A' && p[0] <= 'Z' || p[0] >= 'a' && p[0] <= 'z')
 }
 
 // Protected lists the protect rules in order.
@@ -147,7 +153,7 @@ func (s *Set) matches(pattern, p string) bool {
 		}
 		return false
 	case Absolute:
-		return match(pattern, slashed)
+		return match(strings.ReplaceAll(pattern, `\`, "/"), slashed)
 	case Basename:
 		return match(pattern, path.Base(slashed))
 	default:

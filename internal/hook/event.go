@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -118,7 +117,7 @@ func keysCall(cmd string) (string, bool) {
 		}
 		words = append(words, s)
 	}
-	if filepath.Base(words[0]) != "secret-guard" || words[1] != "keys" {
+	if commandName(words[0]) != "secret-guard" || words[1] != "keys" {
 		return "", false
 	}
 	return words[2], true

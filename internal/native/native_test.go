@@ -25,7 +25,7 @@ func project(t *testing.T, files ...string) string {
 }
 
 func set(root string, protect, allow []string) *rules.Set {
-	return rules.New(root, "/home/u", nil, nil).With(protect, allow, "test")
+	return rules.New(root, filepath.Join(root, "home"), nil, nil).With(protect, allow, "test")
 }
 
 func TestClaudeTranslatesEachPatternForm(t *testing.T) {

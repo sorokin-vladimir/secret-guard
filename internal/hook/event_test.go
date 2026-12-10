@@ -2,6 +2,7 @@ package hook
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,11 +61,12 @@ func TestPreAllowsHarmlessCallsSilently(t *testing.T) {
 
 func TestPreDeniesFileTools(t *testing.T) {
 	set, root := maskProject(t)
+	env, pem := filepath.Join(root, ".env"), filepath.Join(root, "keys", "deploy.pem")
 	for _, tc := range []map[string]any{
-		{"tool_name": "Read", "tool_input": map[string]any{"file_path": root + "/.env"}},
-		{"tool_name": "Grep", "tool_input": map[string]any{"pattern": "TOKEN", "path": root + "/.env"}},
-		{"tool_name": "Edit", "tool_input": map[string]any{"file_path": root + "/.env", "old_string": "a", "new_string": "b"}},
-		{"tool_name": "Write", "tool_input": map[string]any{"file_path": root + "/keys/deploy.pem", "content": "x"}},
+		{"tool_name": "Read", "tool_input": map[string]any{"file_path": env}},
+		{"tool_name": "Grep", "tool_input": map[string]any{"pattern": "TOKEN", "path": env}},
+		{"tool_name": "Edit", "tool_input": map[string]any{"file_path": env, "old_string": "a", "new_string": "b"}},
+		{"tool_name": "Write", "tool_input": map[string]any{"file_path": pem, "content": "x"}},
 	} {
 		tc["hook_event_name"] = "PreToolUse"
 		if d, _ := decision(handle(t, Claude, set, tc)); d != "deny" {
@@ -87,16 +89,18 @@ func TestPreDeniesCodexPatchOnProtectedFile(t *testing.T) {
 
 func TestPreAnswersKeysFromOutsideTheSandbox(t *testing.T) {
 	set, _ := maskProject(t)
-	v := handle(t, Claude, set, map[string]any{
-		"hook_event_name": "PreToolUse", "tool_name": "Bash",
-		"tool_input": map[string]any{"command": "secret-guard keys .env"},
-	})
-	d, reason := decision(v)
-	if d != "deny" || !strings.Contains(reason, "API_TOKEN") || !strings.Contains(reason, "set") {
-		t.Fatalf("got %v", v)
-	}
-	if strings.Contains(reason, "tok-7f3a9c11") {
-		t.Fatal("keys must never show values")
+	for _, cmd := range []string{"secret-guard keys .env", "secret-guard.exe keys .env"} {
+		v := handle(t, Claude, set, map[string]any{
+			"hook_event_name": "PreToolUse", "tool_name": "Bash",
+			"tool_input": map[string]any{"command": cmd},
+		})
+		d, reason := decision(v)
+		if d != "deny" || !strings.Contains(reason, "API_TOKEN") || !strings.Contains(reason, "set") {
+			t.Fatalf("%s: got %v", cmd, v)
+		}
+		if strings.Contains(reason, "tok-7f3a9c11") {
+			t.Fatal("keys must never show values")
+		}
 	}
 }
 

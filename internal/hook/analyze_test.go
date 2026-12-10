@@ -21,9 +21,9 @@ func context(t *testing.T) Context {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(filepath.Join(root, ".env"), filepath.Join(root, "link.txt")); err != nil {
-		t.Fatal(err)
-	}
+	// Without symlink support (Windows without developer mode) the link cases
+	// read a missing file and still fail closed on the ln -s .env argument.
+	_ = os.Symlink(filepath.Join(root, ".env"), filepath.Join(root, "link.txt"))
 	return Context{
 		Cwd:  root,
 		Home: home,
@@ -61,6 +61,10 @@ func TestCommandsThatLeakAreDenied(t *testing.T) {
 		`source .env`,
 		`. ./.env`,
 		`ln -s .env l.txt && cat l.txt`,
+		// Windows executables
+		`bash.exe -c "cat .env"`,
+		`env.exe`,
+		`"C:/Program Files/Git/bin/bash.exe" -c "cat .env"`,
 		// interpreters
 		`python3 -c "print(open('.env').read())"`,
 		`python3 -c "print(open(\".env\").read())"`,

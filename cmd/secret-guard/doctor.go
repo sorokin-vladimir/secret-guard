@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 
 	"github.com/sorokin-vladimir/secret-guard/internal/doctor"
@@ -50,6 +51,10 @@ func gitTracked(root string) func(string) bool {
 // codexProbe tries to read a file inside the Codex sandbox, or is nil when
 // Codex is not installed. The content goes to /dev/null: only success counts.
 func codexProbe(root string) func(string) (bool, error) {
+	// The probe runs a POSIX shell inside the sandbox; skip it on Windows.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
 	if _, err := exec.LookPath("codex"); err != nil {
 		return nil
 	}

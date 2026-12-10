@@ -30,6 +30,22 @@ run = "betterleaks git --no-banner --redact --verbose -c .betterleaks.toml ."
 description = "Check spelling in code and docs"
 run = "typos"
 
+[tasks.actions]
+description = "Lint the GitHub Actions workflows"
+run = "jactionlint"
+
+[tasks.test-windows-build]
+description = "Compile every test package for Windows, to catch build breaks without a Windows machine"
+run = "GOOS=windows GOARCH=amd64 go vet ./..."
+
 [tasks.check]
-description = "Full check: vet, lint, test, secrets, typos"
-run = ["go vet ./...", "golangci-lint run ./...", "go test ./...", { task = "secrets" }, { task = "typos" }]
+description = "Full check: vet, lint, test, Windows build, actions, secrets, typos"
+run = [
+  "go vet ./...",
+  "golangci-lint run ./...",
+  "go test ./...",
+  { task = "test-windows-build" },
+  { task = "actions" },
+  { task = "secrets" },
+  { task = "typos" },
+]
