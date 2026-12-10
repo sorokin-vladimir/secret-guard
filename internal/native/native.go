@@ -21,6 +21,7 @@ type Entry struct {
 // Claude is what goes into Claude Code settings.
 type Claude struct {
 	Deny      []string // permissions.deny
+	Ask       []string // permissions.ask
 	DenyWrite []string // sandbox.filesystem.denyWrite
 }
 
@@ -37,6 +38,11 @@ type Plan struct {
 	Expanded        []Expansion
 	SkippedForCodex []string
 }
+
+// claudeAsk are tools that can show a secret no Read rule or hook filters.
+// The VS Code extension reads the integrated terminal, so a `cat .env` typed
+// there would reach the agent; with ask, the person sees the text first.
+var claudeAsk = []string{"mcp__claude-vscode__getTerminalCommands"}
 
 // Files the agent must not change, so it cannot switch the protection off.
 var (
@@ -89,6 +95,7 @@ func Build(set *rules.Set) (Plan, error) {
 		}
 	}
 	plan.Claude.Deny = append(plan.Claude.Deny, claudeGuardEdits...)
+	plan.Claude.Ask = append(plan.Claude.Ask, claudeAsk...)
 	plan.Claude.DenyWrite = append(plan.Claude.DenyWrite, claudeGuardWrites...)
 	plan.Codex = append(plan.Codex, codexGuardReads...)
 	return plan, nil

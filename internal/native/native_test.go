@@ -61,6 +61,18 @@ func TestClaudeProtectsTheGuardConfig(t *testing.T) {
 	}
 }
 
+// The VS Code extension can read the integrated terminal, which no Read rule
+// or hook filters, so a `cat .env` typed there would reach the agent unasked.
+func TestClaudeAsksBeforeReadingTheVSCodeTerminal(t *testing.T) {
+	plan, err := Build(set(project(t), nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(plan.Claude.Ask, "mcp__claude-vscode__getTerminalCommands") {
+		t.Errorf("ask = %v", plan.Claude.Ask)
+	}
+}
+
 func TestCodexTranslatesProjectPatterns(t *testing.T) {
 	root := project(t)
 	plan, err := Build(set(root, []string{".env", "secrets/**", "~/.aws/credentials"}, nil))

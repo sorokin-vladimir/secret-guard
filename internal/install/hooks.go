@@ -11,15 +11,21 @@ import (
 // replaces it instead of adding a second one.
 const ourHook = "secret-guard hook"
 
-const (
-	claudeCommand = "secret-guard hook --host claude"
-	// Claude Code tools that read or write files or run commands.
-	claudePreMatcher = "Bash|PowerShell|Read|Grep|Glob|Edit|MultiEdit|Write|NotebookEdit"
-)
+// Claude Code tools that read or write files or run commands.
+const claudePreMatcher = "Bash|PowerShell|Read|Grep|Glob|Edit|MultiEdit|Write|NotebookEdit"
 
-// codexCommand fails closed: Codex lets a call through when a hook command is
-// missing, so the wrapper itself refuses when secret-guard is not installed.
-const codexCommand = `sh -c 'command -v secret-guard >/dev/null 2>&1 || { echo "secret-guard is not installed: https://github.com/sorokin-vladimir/secret-guard" >&2; exit 2; }; exec secret-guard hook --host codex'`
+// hookCommand fails closed when secret-guard is not on PATH. A missing command
+// exits 127, which a host treats as a hook error and lets the call through:
+// Codex always, and Claude Code builds without onFailure, such as the one a
+// VS Code extension bundles. The wrapper answers exit 2, a refusal, instead.
+func hookCommand(host string) string {
+	return `sh -c 'command -v secret-guard >/dev/null 2>&1 || { echo "secret-guard is not installed: https://github.com/sorokin-vladimir/secret-guard" >&2; exit 2; }; exec secret-guard hook --host ` + host + `'`
+}
+
+var (
+	claudeCommand = hookCommand("claude")
+	codexCommand  = hookCommand("codex")
+)
 
 // addClaudeHooks puts the PreToolUse and PostToolUse hooks into settings.
 func addClaudeHooks(settings *ojson.Object) {
@@ -104,6 +110,42 @@ func HasHooks(data []byte) bool {
 		}
 		if !found {
 			return false
+		}
+	}
+	return true
+}
+
+// HooksCurrent reports whether every secret-guard hook in a settings or hooks
+// file runs the command this version installs for host ("claude", "codex").
+func HooksCurrent(data []byte, host string) bool {
+	v, err := ojson.Parse(data)
+	if err != nil {
+		return false
+	}
+	hooks, _ := v.(*ojson.Object).Get("hooks")
+	obj, ok := hooks.(*ojson.Object)
+	if !ok {
+		return false
+	}
+	want := hookCommand(host)
+	for _, event := range []string{"PreToolUse", "PostToolUse"} {
+		groups, _ := obj.Get(event)
+		list, _ := groups.([]any)
+		for _, g := range list {
+			if !isOurs(g) {
+				continue
+			}
+			handlers, _ := g.(*ojson.Object).Get("hooks")
+			list, _ := handlers.([]any)
+			for _, h := range list {
+				ho, ok := h.(*ojson.Object)
+				if !ok {
+					continue
+				}
+				if cmd, _ := ho.Get("command"); cmd != want {
+					return false
+				}
+			}
 		}
 	}
 	return true

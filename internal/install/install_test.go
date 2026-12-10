@@ -13,6 +13,7 @@ func plan() native.Plan {
 	return native.Plan{
 		Claude: native.Claude{
 			Deny:      []string{"Read(**/.env)", "Edit(**/.env)", "Edit(/.sorokin-skills.toml)"},
+			Ask:       []string{"mcp__claude-vscode__getTerminalCommands"},
 			DenyWrite: []string{"./.sorokin-skills.toml"},
 		},
 		Codex: []native.Entry{
@@ -29,7 +30,7 @@ func TestClaudeIntoEmptyFile(t *testing.T) {
 		t.Fatalf("changed=%v err=%v", changed, err)
 	}
 	s := string(out)
-	for _, want := range []string{`"Read(**/.env)"`, `"enabled": true`, `"allowUnsandboxedCommands": false`, `"denyWrite": [`} {
+	for _, want := range []string{`"Read(**/.env)"`, `"ask": [`, `"mcp__claude-vscode__getTerminalCommands"`, `"enabled": true`, `"allowUnsandboxedCommands": false`, `"denyWrite": [`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %s in\n%s", want, s)
 		}
@@ -202,7 +203,9 @@ func TestClaudeAddsFailClosedHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := string(out)
-	for _, want := range []string{`"PreToolUse"`, `"PostToolUse"`, `"secret-guard hook --host claude"`, `"onFailure": "block"`} {
+	// onFailure blocks in current Claude Code; the wrapper's exit 2 also
+	// blocks in older builds, such as the one a VS Code extension bundles.
+	for _, want := range []string{`"PreToolUse"`, `"PostToolUse"`, "exec secret-guard hook --host claude", "exit 2", `"onFailure": "block"`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("missing %s in\n%s", want, s)
 		}

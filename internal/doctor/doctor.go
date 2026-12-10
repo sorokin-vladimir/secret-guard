@@ -108,11 +108,17 @@ func claude(e Env, plan native.Plan) Finding {
 		return Finding{Fail, CheckClaude, ".claude/settings.json is not valid JSON"}
 	}
 	obj := v.(*ojson.Object)
-	have := stringList(obj.Child("permissions"), "deny")
+	perms := obj.Child("permissions")
 	var missing []string
-	for _, rule := range plan.Claude.Deny {
-		if !slices.Contains(have, rule) {
-			missing = append(missing, rule)
+	for _, want := range []struct {
+		key   string
+		rules []string
+	}{{"deny", plan.Claude.Deny}, {"ask", plan.Claude.Ask}} {
+		have := stringList(perms, want.key)
+		for _, rule := range want.rules {
+			if !slices.Contains(have, rule) {
+				missing = append(missing, rule)
+			}
 		}
 	}
 	if len(missing) > 0 {
@@ -210,7 +216,7 @@ func hooks(e Env) (Finding, bool) {
 		{"Claude Code", filepath.Join(".claude", "settings.json"), "claude"},
 		{"Codex", filepath.Join(".codex", "hooks.json"), "codex"},
 	}
-	var present, missing []string
+	var present, missing, outdated []string
 	for _, f := range files {
 		data, err := os.ReadFile(filepath.Join(e.Root, f.rel))
 		if err != nil {
@@ -220,12 +226,19 @@ func hooks(e Env) (Finding, bool) {
 			continue
 		}
 		present = append(present, f.host)
-		if !install.HasHooks(data) {
+		switch {
+		case !install.HasHooks(data):
 			missing = append(missing, f.host+" (run secret-guard install --host "+f.flag+")")
+		case !install.HooksCurrent(data, f.flag):
+			outdated = append(outdated, f.host+" (run secret-guard install --host "+f.flag+")")
 		}
 	}
 	if len(missing) > 0 {
 		return Finding{Fail, CheckHooks, "hooks missing for " + strings.Join(missing, ", ")}, true
+	}
+	if len(outdated) > 0 {
+		return Finding{Fail, CheckHooks, "hooks are outdated, so they may not fail closed when secret-guard is missing, for " +
+			strings.Join(outdated, ", ")}, true
 	}
 	if len(present) == 0 {
 		return Finding{}, false

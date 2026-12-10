@@ -1,6 +1,7 @@
 package doctor
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -123,11 +124,44 @@ func TestClaudeRulesGoStaleWhenAnExpandedFileAppears(t *testing.T) {
 	expect(t, Run(f.env), CheckClaude, Fail, ".env.uat", "install --host claude")
 }
 
+func TestClaudeAskRuleMissing(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installClaude(install.Default)
+	data, err := os.ReadFile(filepath.Join(f.root, ".claude/settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(".claude/settings.json", strings.Replace(string(data), "mcp__claude-vscode__getTerminalCommands", "SomethingElse", 1))
+	expect(t, Run(f.env), CheckClaude, Fail, "getTerminalCommands", "install --host claude")
+}
+
 func TestClaudeHooksMissing(t *testing.T) {
 	f := newFixture(t, ".env")
 	f.installClaude(install.Default)
 	f.write(".claude/settings.json", `{"permissions": {"deny": []}}`)
 	expect(t, Run(f.env), CheckHooks, Fail, "Claude Code", "install --host claude")
+}
+
+// An install from an older secret-guard left a hook command without the
+// fail-closed wrapper; it still runs, so only doctor can tell.
+func TestClaudeHooksOutdated(t *testing.T) {
+	f := newFixture(t, ".env")
+	f.installClaude(install.Default)
+	data, err := os.ReadFile(filepath.Join(f.root, ".claude/settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal(data, &v); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []string{"PreToolUse", "PostToolUse"} {
+		group := v["hooks"].(map[string]any)[event].([]any)[0].(map[string]any)
+		group["hooks"].([]any)[0].(map[string]any)["command"] = "secret-guard hook --host claude"
+	}
+	out, _ := json.Marshal(v)
+	f.write(".claude/settings.json", string(out))
+	expect(t, Run(f.env), CheckHooks, Fail, "outdated", "install --host claude")
 }
 
 func TestHooksPresent(t *testing.T) {
