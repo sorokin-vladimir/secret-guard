@@ -63,15 +63,17 @@ jobs:
             fi
           done
 
+      # Outside the checkout: goreleaser refuses to release from a tree with
+      # untracked files.
       - name: Release notes
-        run: git cliff --latest --strip header -o RELEASE_NOTES.md
+        run: git cliff --latest --strip header -o "$RUNNER_TEMP/RELEASE_NOTES.md"
 
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
 
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
 
       - name: Publish release
-        run: goreleaser release --clean --release-notes RELEASE_NOTES.md
+        run: goreleaser release --clean --release-notes "$RUNNER_TEMP/RELEASE_NOTES.md"
         env:
           GITHUB_TOKEN: ${{ github.token }}
 
