@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2 - 2026-12-10
+
+### Fixes
+
+- Fail closed in older Claude Code, ask on terminal
+
+### Documentation
+
+- Describe what is covered in VS Code
+
 ## 0.1.1 - 2026-12-10
 
 ### Fixes
