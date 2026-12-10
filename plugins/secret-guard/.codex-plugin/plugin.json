@@ -1,6 +1,6 @@
 {
   "name": "secret-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Tells the agent how to work when secret-guard keeps secret values out of its context.",
   "author": {
     "name": "Vladimir Sorokin",
@@ -15,7 +15,11 @@
     "shortDescription": "Work without seeing secret values",
     "developerName": "Vladimir Sorokin",
     "category": "Coding",
-    "capabilities": ["Read"],
-    "defaultPrompt": ["Which keys does .env hold?"]
+    "capabilities": [
+      "Read"
+    ],
+    "defaultPrompt": [
+      "Which keys does .env hold?"
+    ]
   }
 }

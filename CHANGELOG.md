@@ -1,0 +1,45 @@
+# Changelog
+
+## 0.1.1 - 2026-12-10
+
+### Fixes
+
+- Mask secret environment values in output
+- Trigger the skill on any secrets file task
+
+### Documentation
+
+- Describe checks and the release flow
+- Outline install steps, drop the status line
+- Say where to turn on plugin auto-update
+
+### Build and CI
+
+- Add release script
+
+## 0.1.0 - 2026-12-10
+
+### Features
+
+- Add check and keys commands
+- Translate rules into host read bans
+- Add install command for Claude Code and Codex
+- Add doctor; make the sandbox opt-in
+- Add hooks that block reads and mask secrets
+- Install hooks and check them in doctor
+- Add plugin with the secret-guard skill
+- Add version command
+
+### Documentation
+
+- Describe setup, levels and limits in README
+- Describe Homebrew, plugins and verification
+- Trust the tap before installing with Homebrew
+
+### Build and CI
+
+- Allowlist test placeholders in secret scan
+- Test on Linux, macOS and Windows
+- Release with GoReleaser and a Homebrew tap
+- Write release notes outside the checkout
+
