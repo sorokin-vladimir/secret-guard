@@ -22,6 +22,9 @@ type Context struct {
 	Cwd  string
 	Home string
 	Set  *rules.Set
+	// Environ is the environment the agent runs in, as KEY=VALUE; the hook
+	// inherits it from the host.
+	Environ []string
 }
 
 // Decision is the verdict on one tool call.

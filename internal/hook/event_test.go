@@ -11,10 +11,16 @@ import (
 
 func handle(t *testing.T, host Host, set *rules.Set, event map[string]any) map[string]any {
 	t.Helper()
+	return handleIn(t, host, set, nil, event)
+}
+
+// handleIn answers an event with environ as the agent's environment.
+func handleIn(t *testing.T, host Host, set *rules.Set, environ []string, event map[string]any) map[string]any {
+	t.Helper()
 	event["cwd"] = set.Root()
 	in, _ := json.Marshal(event)
 	out, err := Handle(host, in, func(cwd string) (Context, error) {
-		return Context{Cwd: cwd, Home: t.TempDir(), Set: set}, nil
+		return Context{Cwd: cwd, Home: t.TempDir(), Set: set, Environ: environ}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +134,34 @@ func TestPostMasksCodexOutputByReplacingTheResult(t *testing.T) {
 	reason, _ := v["reason"].(string)
 	if v["decision"] != "block" || strings.Contains(reason, "tok-7f3a9c11") || !strings.Contains(reason, "[REDACTED:API_TOKEN]") {
 		t.Errorf("got %v", v)
+	}
+}
+
+// A token exported in ~/.zshenv is in no protected file, but the agent and the
+// hook inherit it, so its value is known and masked wherever it shows up.
+func TestPostMasksSecretEnvironmentValues(t *testing.T) {
+	set, _ := maskProject(t)
+	environ := []string{"WTF_GITHUB_TOKEN=github_pat_11ABCDEF", "PATH=/usr/bin:/bin", "SHORT_TOKEN=abc"}
+	v := handleIn(t, Claude, set, environ, map[string]any{
+		"hook_event_name": "PostToolUse", "tool_name": "Read",
+		"tool_input":    map[string]any{"file_path": "/home/u/.zshenv"},
+		"tool_response": `export WTF_GITHUB_TOKEN="github_pat_11ABCDEF"` + "\nexport PATH=/usr/bin:/bin\nSHORT_TOKEN=abc\n",
+	})
+	hso, _ := v["hookSpecificOutput"].(map[string]any)
+	want := `export WTF_GITHUB_TOKEN="[REDACTED:WTF_GITHUB_TOKEN]"` + "\nexport PATH=/usr/bin:/bin\nSHORT_TOKEN=abc\n"
+	if hso["updatedToolOutput"] != want {
+		t.Errorf("got %v", v)
+	}
+}
+
+func TestEnvSecretsTakeSecretNamesOnly(t *testing.T) {
+	got := EnvSecrets([]string{"GITHUB_TOKEN=ghp_123456", "DB_PASSWORD=hunter22", "PATH=/usr/bin", "HOME=/home/u", "API_KEY=x", "MALFORMED"})
+	names := map[string]string{}
+	for _, s := range got {
+		names[s.Name] = s.Value
+	}
+	if len(names) != 2 || names["GITHUB_TOKEN"] != "ghp_123456" || names["DB_PASSWORD"] != "hunter22" {
+		t.Errorf("got %v", got)
 	}
 }
 

@@ -37,7 +37,7 @@ func hookCmd(args []string, e env, stdin io.Reader) (string, error) {
 		if err != nil {
 			return hook.Context{}, err
 		}
-		return hook.Context{Cwd: cwd, Home: e.home, Set: set}, nil
+		return hook.Context{Cwd: cwd, Home: e.home, Set: set, Environ: e.environ}, nil
 	})
 	if err != nil {
 		return "", err

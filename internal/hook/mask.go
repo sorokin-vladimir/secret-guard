@@ -73,6 +73,37 @@ func Secrets(set *rules.Set) ([]Secret, error) {
 	return out, nil
 }
 
+// EnvSecrets collects the values of environment variables whose names look
+// like secrets (GITHUB_TOKEN, DB_PASSWORD). Such a value often sits in a file
+// no rule protects, such as ~/.zshenv, and the agent inherits it anyway.
+func EnvSecrets(environ []string) []Secret {
+	var out []Secret
+	for _, kv := range environ {
+		name, value, ok := strings.Cut(kv, "=")
+		if ok && len(value) >= minSecret && rules.SecretName.MatchString(name) {
+			out = append(out, Secret{name, value})
+		}
+	}
+	return out
+}
+
+// allSecrets merges secret lists, keeping the first name of a repeated value,
+// longest value first so a value is never partly masked by a shorter one.
+func allSecrets(lists ...[]Secret) []Secret {
+	seen := map[string]bool{}
+	var out []Secret
+	for _, list := range lists {
+		for _, s := range list {
+			if !seen[s.Value] {
+				seen[s.Value] = true
+				out = append(out, s)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i].Value) > len(out[j].Value) })
+	return out
+}
+
 // Mask replaces every secret value in s with [REDACTED:NAME].
 func Mask(s string, secrets []Secret) (string, bool) {
 	changed := false
