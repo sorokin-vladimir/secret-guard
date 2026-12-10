@@ -3,6 +3,7 @@ package rules
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -109,4 +110,35 @@ func TestDefaultsProtectCommonSecrets(t *testing.T) {
 			t.Errorf("%s should stay readable by default", p)
 		}
 	}
+}
+
+// Hosts cannot carve an exception out of a deny glob, so no default allow
+// pattern may name a file that a default protect pattern covers.
+func TestDefaultAllowNeverOverlapsDefaultProtect(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	protectOnly := New(root, home, DefaultProtect(), nil)
+	for _, a := range DefaultAllow() {
+		sample := sampleName(a.Pattern)
+		p := filepath.Join(root, sample)
+		if strings.HasPrefix(a.Pattern, "~/") {
+			p = filepath.Join(home, sample[2:])
+		}
+		if rule, ok := protectOnly.Match(p); ok {
+			t.Errorf("allow %q overlaps protect %q", a.Pattern, rule.Pattern)
+		}
+	}
+}
+
+func TestConventionalEnvNamesAreProtected(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	s := New(root, home, DefaultProtect(), DefaultAllow())
+	for _, name := range []string{".env.local", ".env.production.local", ".env.development", ".env.staging", ".env.test"} {
+		if _, ok := s.Match(filepath.Join(root, name)); !ok {
+			t.Errorf("%s should be protected by default", name)
+		}
+	}
+}
+
+func sampleName(pattern string) string {
+	return strings.NewReplacer("**", "x", "*", "x", "?", "x").Replace(pattern)
 }

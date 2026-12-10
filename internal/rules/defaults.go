@@ -3,10 +3,19 @@ package rules
 // DefaultSource marks rules that ship with secret-guard.
 const DefaultSource = "default"
 
+// The lists never overlap: hosts cannot carve an exception out of a deny
+// glob, so dotenv files are named one by one instead of ".env.*".
 var defaultProtect = []string{
-	// dotenv files
+	// dotenv files, by convention
 	".env",
-	".env.*",
+	".env.local",
+	".env.*.local",
+	".env.dev",
+	".env.development",
+	".env.prod",
+	".env.production",
+	".env.staging",
+	".env.test",
 	"*.env",
 	// keys and certificates
 	"*.pem",
@@ -22,8 +31,7 @@ var defaultProtect = []string{
 	".pgpass",
 	".git-credentials",
 	"secrets/**",
-	// credential files in the home directory
-	"~/.ssh/**",
+	// credential files in the home directory; SSH keys are caught by name above
 	"~/.gnupg/**",
 	"~/.aws/credentials",
 	"~/.docker/config.json",
@@ -39,8 +47,6 @@ var defaultAllow = []string{
 	".env.template",
 	".env.dist",
 	"*.pub",
-	"~/.ssh/known_hosts",
-	"~/.ssh/config",
 }
 
 // DefaultProtect is the built-in list of protected patterns.

@@ -1,0 +1,131 @@
+package native
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/sorokin-vladimir/secret-guard/internal/rules"
+)
+
+func project(t *testing.T, files ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, f := range files {
+		p := filepath.Join(root, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root
+}
+
+func set(root string, protect, allow []string) *rules.Set {
+	return rules.New(root, "/home/u", nil, nil).With(protect, allow, "test")
+}
+
+func TestClaudeTranslatesEachPatternForm(t *testing.T) {
+	root := project(t)
+	plan, err := Build(set(root, []string{"*.pem", "secrets/**", "~/.aws/credentials", "/etc/app.key"}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Read(**/*.pem)", "Edit(**/*.pem)",
+		"Read(/secrets/**)",
+		"Read(~/.aws/credentials)",
+		"Read(//etc/app.key)",
+	} {
+		if !slices.Contains(plan.Claude.Deny, want) {
+			t.Errorf("missing %s in %v", want, plan.Claude.Deny)
+		}
+	}
+}
+
+func TestClaudeProtectsTheGuardConfig(t *testing.T) {
+	plan, err := Build(set(project(t), nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Edit(/.sorokin-skills.toml)", "Edit(/.claude/settings.json)", "Edit(/.claude/settings.local.json)"} {
+		if !slices.Contains(plan.Claude.Deny, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	if !slices.Contains(plan.Claude.DenyWrite, "./.sorokin-skills.toml") {
+		t.Errorf("sandbox must deny writes to the guard config: %v", plan.Claude.DenyWrite)
+	}
+}
+
+func TestCodexTranslatesProjectPatterns(t *testing.T) {
+	root := project(t)
+	plan, err := Build(set(root, []string{".env", "secrets/**", "~/.aws/credentials"}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []Entry{{".env", "deny"}, {"**/.env", "deny"}, {"secrets/**", "deny"}} {
+		if !slices.Contains(plan.Codex, want) {
+			t.Errorf("missing %+v in %+v", want, plan.Codex)
+		}
+	}
+	if !slices.Contains(plan.SkippedForCodex, "~/.aws/credentials") {
+		t.Errorf("home patterns stay out of the project profile: %+v", plan)
+	}
+}
+
+func TestCodexKeepsItsConfigReadOnly(t *testing.T) {
+	plan, err := Build(set(project(t), nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []Entry{{".codex", "read"}, {".git/hooks", "read"}, {".sorokin-skills.toml", "read"}} {
+		if !slices.Contains(plan.Codex, want) {
+			t.Errorf("missing %+v", want)
+		}
+	}
+}
+
+func TestOverlappingGlobExpandsToExistingFiles(t *testing.T) {
+	root := project(t, ".env.qa", "apps/web/.env.prod", ".env.example", "node_modules/x/.env.zzz")
+	plan, err := Build(set(root, []string{".env.*"}, []string{".env.example"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(plan.Claude.Deny, "Read(**/.env.*)") {
+		t.Error("an overlapping glob must not reach the host: it would block .env.example")
+	}
+	for _, want := range []string{"Read(/.env.qa)", "Read(/apps/web/.env.prod)"} {
+		if !slices.Contains(plan.Claude.Deny, want) {
+			t.Errorf("missing %s in %v", want, plan.Claude.Deny)
+		}
+	}
+	if slices.Contains(plan.Claude.Deny, "Read(/.env.example)") {
+		t.Error(".env.example is allowed")
+	}
+	if slices.Contains(plan.Claude.Deny, "Read(/node_modules/x/.env.zzz)") {
+		t.Error("node_modules is not walked")
+	}
+	for _, want := range []Entry{{".env.qa", "deny"}, {"apps/web/.env.prod", "deny"}} {
+		if !slices.Contains(plan.Codex, want) {
+			t.Errorf("missing %+v", want)
+		}
+	}
+	if len(plan.Expanded) != 1 || plan.Expanded[0].Pattern != ".env.*" {
+		t.Errorf("the expansion is reported: %+v", plan.Expanded)
+	}
+}
+
+func TestGlobWithoutOverlapStaysAGlob(t *testing.T) {
+	root := project(t, "a.pem", "README.md")
+	plan, err := Build(set(root, []string{"*.pem"}, []string{".env.example"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(plan.Claude.Deny, "Read(**/*.pem)") || len(plan.Expanded) != 0 {
+		t.Errorf("got %+v", plan)
+	}
+}

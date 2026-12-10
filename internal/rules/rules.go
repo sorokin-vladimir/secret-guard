@@ -79,6 +79,54 @@ func (s *Set) allowed(p string) bool {
 	return ok
 }
 
+// Kind is the form of a pattern, which decides what it is anchored to.
+type Kind int
+
+// Pattern forms.
+const (
+	Basename Kind = iota // no slash: the file name at any depth
+	Anchored             // with a slash: relative to the project root
+	Home                 // "~/" prefix
+	Absolute             // leading "/"
+)
+
+// KindOf tells the form of a pattern.
+func KindOf(pattern string) Kind {
+	switch {
+	case strings.HasPrefix(pattern, "~/"):
+		return Home
+	case strings.HasPrefix(pattern, "/"):
+		return Absolute
+	case strings.Contains(pattern, "/"):
+		return Anchored
+	default:
+		return Basename
+	}
+}
+
+// Protected lists the protect rules in order.
+func (s *Set) Protected() []Rule { return append([]Rule(nil), s.protect...) }
+
+// Allowed reports whether an allow rule covers p or the file p links to.
+func (s *Set) Allowed(p string) bool {
+	for _, candidate := range variants(p) {
+		if s.allowed(candidate) {
+			return true
+		}
+	}
+	return false
+}
+
+// MatchesRule reports whether rule alone covers the absolute path p.
+func (s *Set) MatchesRule(rule Rule, p string) bool {
+	for _, candidate := range variants(p) {
+		if s.matches(rule.Pattern, candidate) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Set) find(rules []Rule, p string) (Rule, bool) {
 	for _, rule := range rules {
 		if s.matches(rule.Pattern, p) {
@@ -90,17 +138,17 @@ func (s *Set) find(rules []Rule, p string) (Rule, bool) {
 
 func (s *Set) matches(pattern, p string) bool {
 	slashed := filepath.ToSlash(p)
-	switch {
-	case strings.HasPrefix(pattern, "~/"):
+	switch KindOf(pattern) {
+	case Home:
 		for _, home := range s.homes {
 			if match(path.Join(filepath.ToSlash(home), pattern[2:]), slashed) {
 				return true
 			}
 		}
 		return false
-	case strings.HasPrefix(pattern, "/"):
+	case Absolute:
 		return match(pattern, slashed)
-	case !strings.Contains(pattern, "/"):
+	case Basename:
 		return match(pattern, path.Base(slashed))
 	default:
 		for _, root := range s.roots {
