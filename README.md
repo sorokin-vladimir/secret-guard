@@ -4,8 +4,6 @@
 
 Keeps secret values out of AI coding agents' context. Claude Code and Codex first.
 
-> Status: in development, not released yet.
-
 ## How it works
 
 One config lists the protected files (`.env`, keys, credentials). From it, secret-guard sets up three layers:
@@ -17,6 +15,8 @@ One config lists the protected files (`.env`, keys, credentials). From it, secre
 The agent can still learn which keys exist: `secret-guard keys .env` prints names without values. Programs that read secrets themselves keep working: `npm test` may load `.env`, and the agent does not see the values.
 
 ## Install
+
+Three steps: install the binary (below), [set up each project](#set-up-a-project), and optionally add [the agent skill](#the-agent-skill).
 
 **Homebrew** (macOS, Linux). Homebrew installs from a third-party tap only after you trust it:
 
@@ -36,7 +36,7 @@ The hooks call `secret-guard` from `PATH`. If the binary is missing, they refuse
 
 ### The agent skill
 
-The skill tells the agent why reads are refused and how to work without the values.
+The skill tells the agent why reads are refused and how to work without the values. It ships as a plugin in the [sorokin-skills](https://github.com/sorokin-vladimir/skills) marketplace, next to other skills of the same author.
 
 **Claude Code**
 
@@ -45,12 +45,16 @@ The skill tells the agent why reads are refused and how to work without the valu
 /plugin install secret-guard@sorokin-skills
 ```
 
+Then turn on auto-update for the `sorokin-skills` marketplace in `/plugin`: Claude Code leaves it off for third-party marketplaces.
+
 **Codex**
 
 ```sh
 codex plugin marketplace add sorokin-vladimir/skills
 codex plugin add secret-guard@sorokin-skills
 ```
+
+Codex picks up the plugin in a new session.
 
 **Other agents**
 

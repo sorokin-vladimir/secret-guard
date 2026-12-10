@@ -4,8 +4,6 @@
 
 Не даёт значениям секретов попасть в контекст AI-агентов. В первую очередь для Claude Code и Codex.
 
-> Статус: в разработке, ещё не выпущен.
-
 ## Как работает
 
 В одном конфиге перечислены защищённые файлы (`.env`, ключи, credentials). По нему secret-guard настраивает три слоя:
@@ -17,6 +15,8 @@
 Какие ключи есть, агент узнать может: `secret-guard keys .env` выводит имена без значений. Программы, которые сами читают секреты, работают как раньше: `npm test` может загрузить `.env`, а агент значений не увидит.
 
 ## Установка
+
+Три шага: поставить бинарь (ниже), [настроить каждый проект](#настройка-проекта) и, по желанию, добавить [скилл для агента](#скилл-для-агента).
 
 **Homebrew** (macOS, Linux). Из стороннего tap Homebrew ставит только после того, как ты ему доверишься:
 
@@ -36,7 +36,7 @@ go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
 
 ### Скилл для агента
 
-Скилл объясняет агенту, почему чтение отклоняется и как работать без значений.
+Скилл объясняет агенту, почему чтение отклоняется и как работать без значений. Он поставляется плагином в маркетплейсе [sorokin-skills](https://github.com/sorokin-vladimir/skills/blob/main/README.ru.md), рядом с другими скиллами того же автора.
 
 **Claude Code**
 
@@ -45,12 +45,16 @@ go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
 /plugin install secret-guard@sorokin-skills
 ```
 
+Затем включи автообновление для маркетплейса `sorokin-skills` в `/plugin`: для сторонних маркетплейсов Claude Code оставляет его выключенным.
+
 **Codex**
 
 ```sh
 codex plugin marketplace add sorokin-vladimir/skills
 codex plugin add secret-guard@sorokin-skills
 ```
+
+Codex подхватит плагин в новой сессии.
 
 **Другие агенты**
 
