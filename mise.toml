@@ -1,0 +1,35 @@
+[tools]
+go = "1.27.5"
+golangci-lint = "2.15.0"
+lefthook = "2.3.2"
+"aqua:jdx/jactionlint" = "2.7.1"
+"aqua:betterleaks/betterleaks" = "1.10.1"
+"aqua:crate-ci/typos" = "1.53.0"
+
+[tasks.build]
+description = "Build the binary"
+run = "go build -o ./bin/secret-guard ./cmd/secret-guard/"
+
+[tasks.test]
+description = "Run all tests"
+run = "go test ./..."
+
+[tasks.lint]
+description = "Run golangci-lint"
+run = "golangci-lint run ./..."
+
+[tasks.vet]
+description = "Run go vet"
+run = "go vet ./..."
+
+[tasks.secrets]
+description = "Scan the git history for secrets (values redacted)"
+run = "betterleaks git --no-banner --redact --verbose ."
+
+[tasks.typos]
+description = "Check spelling in code and docs"
+run = "typos"
+
+[tasks.check]
+description = "Full check: vet, lint, test, secrets, typos"
+run = ["go vet ./...", "golangci-lint run ./...", "go test ./...", { task = "secrets" }, { task = "typos" }]

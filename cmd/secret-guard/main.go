@@ -1,0 +1,150 @@
+// Command secret-guard keeps secret values out of AI coding agents' context.
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/sorokin-vladimir/secret-guard/internal/config"
+	"github.com/sorokin-vladimir/secret-guard/internal/keys"
+	"github.com/sorokin-vladimir/secret-guard/internal/rules"
+)
+
+const usage = `usage: secret-guard <command> [args]
+
+commands:
+  check <path>...   tell whether each path is protected, and by which rule
+  keys <file>       list the key names in a secrets file, without values
+
+exit codes: 0 ok (check: nothing protected), 1 check found a protected path, 2 error
+`
+
+// env is what the commands read from the outside world, so tests can set it.
+type env struct {
+	cwd  string
+	home string
+}
+
+func main() {
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "secret-guard:", err)
+		os.Exit(2)
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "secret-guard:", err)
+		os.Exit(2)
+	}
+	os.Exit(run(os.Args[1:], env{cwd: cwd, home: home}, os.Stdout, os.Stderr))
+}
+
+func run(args []string, e env, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = io.WriteString(stderr, usage)
+		return 2
+	}
+	var (
+		out  string
+		code int
+		err  error
+	)
+	switch args[0] {
+	case "check":
+		out, code, err = check(args[1:], e)
+	case "keys":
+		out, err = listKeys(args[1:], e)
+	case "help", "-h", "--help":
+		out = usage
+	default:
+		_, _ = fmt.Fprintf(stderr, "secret-guard: unknown command %q\n\n%s", args[0], usage)
+		return 2
+	}
+	if err == nil {
+		_, err = io.WriteString(stdout, out)
+	}
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "secret-guard:", err)
+		return 2
+	}
+	return code
+}
+
+func check(paths []string, e env) (string, int, error) {
+	if len(paths) == 0 {
+		return "", 0, errors.New("check needs at least one path")
+	}
+	set, err := loadSet(e)
+	if err != nil {
+		return "", 0, err
+	}
+	var b strings.Builder
+	code := 0
+	for _, p := range paths {
+		if rule, ok := set.MatchFrom(e.cwd, p); ok {
+			fmt.Fprintf(&b, "%s: protected by %q (%s)\n", p, rule.Pattern, rule.Source)
+			code = 1
+		} else {
+			fmt.Fprintf(&b, "%s: not protected\n", p)
+		}
+	}
+	return b.String(), code, nil
+}
+
+func listKeys(args []string, e env) (string, error) {
+	if len(args) != 1 {
+		return "", errors.New("keys needs exactly one file")
+	}
+	p := args[0]
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(e.cwd, p)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return "", err
+	}
+	list, err := keys.Parse(p, data)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", args[0], err)
+	}
+	return keys.Render(list), nil
+}
+
+// loadSet builds the rule set for the project that contains e.cwd.
+func loadSet(e env) (*rules.Set, error) {
+	root := projectRoot(e.cwd)
+	cfg, err := config.Load(e.home, root)
+	if err != nil {
+		return nil, err
+	}
+	var protect, allow []rules.Rule
+	if cfg.UseDefaults {
+		protect, allow = rules.DefaultProtect(), rules.DefaultAllow()
+	}
+	for _, entry := range cfg.Protect {
+		protect = append(protect, rules.Rule{Pattern: entry.Pattern, Source: entry.Source})
+	}
+	for _, entry := range cfg.Allow {
+		allow = append(allow, rules.Rule{Pattern: entry.Pattern, Source: entry.Source})
+	}
+	return rules.New(root, e.home, protect, allow), nil
+}
+
+// projectRoot is the nearest directory up from dir holding .git or the project
+// config; dir itself when there is none.
+func projectRoot(dir string) string {
+	for d := dir; ; d = filepath.Dir(d) {
+		for _, marker := range []string{".git", ".sorokin-skills.toml"} {
+			if _, err := os.Stat(filepath.Join(d, marker)); err == nil {
+				return d
+			}
+		}
+		if filepath.Dir(d) == d {
+			return dir
+		}
+	}
+}

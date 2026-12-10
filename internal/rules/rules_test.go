@@ -1,0 +1,112 @@
+package rules
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func newSet(t *testing.T, protect, allow []string) (*Set, string, string) {
+	t.Helper()
+	root := t.TempDir()
+	home := t.TempDir()
+	return New(root, home, nil, nil).With(protect, allow, "test"), root, home
+}
+
+func TestBasenamePatternMatchesAtAnyDepth(t *testing.T) {
+	s, root, _ := newSet(t, []string{".env*"}, nil)
+	for _, p := range []string{".env", ".env.local", "apps/web/.env.production"} {
+		if _, ok := s.Match(filepath.Join(root, p)); !ok {
+			t.Errorf("%s should be protected", p)
+		}
+	}
+	if _, ok := s.Match(filepath.Join(root, "src/env.go")); ok {
+		t.Error("src/env.go should not be protected")
+	}
+}
+
+func TestAllowWinsOverProtect(t *testing.T) {
+	s, root, _ := newSet(t, []string{".env*"}, []string{".env.example"})
+	if _, ok := s.Match(filepath.Join(root, ".env.example")); ok {
+		t.Error(".env.example is allowed")
+	}
+	if _, ok := s.Match(filepath.Join(root, ".env")); !ok {
+		t.Error(".env is still protected")
+	}
+}
+
+func TestPatternWithSlashIsAnchoredToRoot(t *testing.T) {
+	s, root, _ := newSet(t, []string{"secrets/**"}, nil)
+	if _, ok := s.Match(filepath.Join(root, "secrets/prod/db.json")); !ok {
+		t.Error("secrets/prod/db.json should be protected")
+	}
+	if _, ok := s.Match(filepath.Join(root, "app/secrets/db.json")); ok {
+		t.Error("app/secrets/db.json is outside the anchored pattern")
+	}
+}
+
+func TestHomePattern(t *testing.T) {
+	s, _, home := newSet(t, []string{"~/.aws/credentials"}, nil)
+	if _, ok := s.Match(filepath.Join(home, ".aws/credentials")); !ok {
+		t.Error("~/.aws/credentials should be protected")
+	}
+}
+
+func TestRelativePathResolvesAgainstRoot(t *testing.T) {
+	s, _, _ := newSet(t, []string{".env"}, nil)
+	if _, ok := s.MatchFrom(s.Root(), "src/../.env"); !ok {
+		t.Error("src/../.env resolves to .env")
+	}
+}
+
+func TestSymlinkToProtectedFileIsProtected(t *testing.T) {
+	s, root, _ := newSet(t, []string{".env"}, nil)
+	target := filepath.Join(root, ".env")
+	link := filepath.Join(root, "link.txt")
+	if err := os.WriteFile(target, []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.Match(link); !ok {
+		t.Error("a symlink to .env should be protected")
+	}
+}
+
+func TestMatchReportsTheRule(t *testing.T) {
+	s, root, _ := newSet(t, []string{"*.pem"}, nil)
+	rule, ok := s.Match(filepath.Join(root, "certs/server.pem"))
+	if !ok || rule.Pattern != "*.pem" || rule.Source != "test" {
+		t.Errorf("got %+v, %v", rule, ok)
+	}
+}
+
+func TestDefaultsProtectCommonSecrets(t *testing.T) {
+	root, home := t.TempDir(), t.TempDir()
+	s := New(root, home, DefaultProtect(), DefaultAllow())
+	protected := []string{
+		filepath.Join(root, ".env"),
+		filepath.Join(root, "config/.env.production"),
+		filepath.Join(root, "keys/server.pem"),
+		filepath.Join(root, "id_ed25519"),
+		filepath.Join(home, ".ssh/id_rsa"),
+		filepath.Join(home, ".aws/credentials"),
+	}
+	for _, p := range protected {
+		if _, ok := s.Match(p); !ok {
+			t.Errorf("%s should be protected by default", p)
+		}
+	}
+	open := []string{
+		filepath.Join(root, ".env.example"),
+		filepath.Join(root, ".env.sample"),
+		filepath.Join(home, ".ssh/id_rsa.pub"),
+		filepath.Join(root, "src/main.go"),
+	}
+	for _, p := range open {
+		if _, ok := s.Match(p); ok {
+			t.Errorf("%s should stay readable by default", p)
+		}
+	}
+}
