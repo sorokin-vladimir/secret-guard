@@ -24,7 +24,7 @@ run = "go vet ./..."
 
 [tasks.secrets]
 description = "Scan the git history for secrets (values redacted)"
-run = "betterleaks git --no-banner --redact --verbose ."
+run = "betterleaks git --no-banner --redact --verbose -c .betterleaks.toml ."
 
 [tasks.typos]
 description = "Check spelling in code and docs"
