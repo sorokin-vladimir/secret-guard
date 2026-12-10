@@ -82,6 +82,18 @@ func TestKeysListsNamesWithoutValues(t *testing.T) {
 	}
 }
 
+func TestVersionPrintsBuildVersion(t *testing.T) {
+	e, _ := setup(t)
+	old := version
+	version = "1.2.3"
+	t.Cleanup(func() { version = old })
+	for _, arg := range []string{"version", "--version"} {
+		if r := call(e, arg); r.code != 0 || r.stdout != "secret-guard 1.2.3\n" {
+			t.Errorf("%s: got %+v", arg, r)
+		}
+	}
+}
+
 func TestUnknownCommand(t *testing.T) {
 	e, _ := setup(t)
 	if r := call(e, "nope"); r.code != 2 || !strings.Contains(r.stderr, "usage") {

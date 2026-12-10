@@ -25,9 +25,13 @@ commands:
   doctor            check that the protection is in place and works
   hook --host claude|codex
                     answer one hook event from stdin (called by the host)
+  version           print the version
 
 exit codes: 0 ok, 1 check found a protected path or doctor found a failure, 2 error
 `
+
+// version is set at release build time through -ldflags "-X main.version=...".
+var version = "dev"
 
 // env is what the commands read from the outside world, so tests can set it.
 type env struct {
@@ -81,6 +85,8 @@ func runWithInput(args []string, e env, stdin io.Reader, stdout, stderr io.Write
 		out, code, err = doctorCmd(e)
 	case "hook":
 		out, err = hookCmd(args[1:], e, stdin)
+	case "version", "--version":
+		out = "secret-guard " + version + "\n"
 	case "help", "-h", "--help":
 		out = usage
 	default:
