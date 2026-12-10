@@ -18,7 +18,13 @@ The agent can still learn which keys exist: `secret-guard keys .env` prints name
 
 ## Install
 
-Until the first release, build from source (Go 1.27):
+**Homebrew** (macOS, Linux):
+
+```sh
+brew install sorokin-vladimir/tap/secret-guard
+```
+
+**Prebuilt binaries** for macOS, Linux and Windows are on the [releases page](https://github.com/sorokin-vladimir/secret-guard/releases). **From source** (Go 1.27):
 
 ```sh
 go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
@@ -26,10 +32,47 @@ go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
 
 The hooks call `secret-guard` from `PATH`. If the binary is missing, they refuse every command instead of letting it through.
 
-The agent skill tells the agent why reads are refused and how to work without the values:
+### The agent skill
+
+The skill tells the agent why reads are refused and how to work without the values.
+
+**Claude Code**
+
+```
+/plugin marketplace add sorokin-vladimir/skills
+/plugin install secret-guard@sorokin-skills
+```
+
+**Codex**
+
+```sh
+codex plugin marketplace add sorokin-vladimir/skills
+codex plugin add secret-guard@sorokin-skills
+```
+
+**Other agents**
 
 ```sh
 npx skills add sorokin-vladimir/secret-guard
+```
+
+### Verify a download
+
+Each release signs `checksums.txt` with [cosign](https://docs.sigstore.dev/) through GitHub, with no key to manage. Download `checksums.txt` and `checksums.txt.sigstore.json` next to your archive:
+
+```sh
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/sorokin-vladimir/secret-guard/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+sha256sum --ignore-missing -c checksums.txt   # macOS: shasum -a 256 --ignore-missing -c checksums.txt
+```
+
+The first command shows that `checksums.txt` came from the release workflow of this repository, the second that your file matches it. Each archive also carries a build provenance attestation, which the [GitHub CLI](https://cli.github.com/) checks on its own:
+
+```sh
+gh attestation verify <file> --repo sorokin-vladimir/secret-guard \
+  --signer-workflow sorokin-vladimir/secret-guard/.github/workflows/release.yml
 ```
 
 ## Set up a project

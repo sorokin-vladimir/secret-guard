@@ -18,7 +18,13 @@
 
 ## Установка
 
-До первого релиза собирается из исходников (Go 1.27):
+**Homebrew** (macOS, Linux):
+
+```sh
+brew install sorokin-vladimir/tap/secret-guard
+```
+
+**Готовые бинари** для macOS, Linux и Windows лежат на [странице релизов](https://github.com/sorokin-vladimir/secret-guard/releases). **Из исходников** (Go 1.27):
 
 ```sh
 go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
@@ -26,10 +32,47 @@ go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
 
 Хуки вызывают `secret-guard` из `PATH`. Если бинаря нет, они отклоняют каждую команду, а не пропускают её.
 
-Скилл объясняет агенту, почему чтение отклоняется и как работать без значений:
+### Скилл для агента
+
+Скилл объясняет агенту, почему чтение отклоняется и как работать без значений.
+
+**Claude Code**
+
+```
+/plugin marketplace add sorokin-vladimir/skills
+/plugin install secret-guard@sorokin-skills
+```
+
+**Codex**
+
+```sh
+codex plugin marketplace add sorokin-vladimir/skills
+codex plugin add secret-guard@sorokin-skills
+```
+
+**Другие агенты**
 
 ```sh
 npx skills add sorokin-vladimir/secret-guard
+```
+
+### Проверка загрузки
+
+Каждый релиз подписывает `checksums.txt` через [cosign](https://docs.sigstore.dev/) средствами GitHub, без ключей, которые надо хранить. Скачай `checksums.txt` и `checksums.txt.sigstore.json` рядом с архивом:
+
+```sh
+cosign verify-blob --bundle checksums.txt.sigstore.json \
+  --certificate-identity-regexp '^https://github.com/sorokin-vladimir/secret-guard/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  checksums.txt
+sha256sum --ignore-missing -c checksums.txt   # macOS: shasum -a 256 --ignore-missing -c checksums.txt
+```
+
+Первая команда показывает, что `checksums.txt` собран release workflow этого репозитория, вторая — что твой файл ему соответствует. У каждого архива есть ещё и build provenance attestation, которую [GitHub CLI](https://cli.github.com/) проверяет сам:
+
+```sh
+gh attestation verify <file> --repo sorokin-vladimir/secret-guard \
+  --signer-workflow sorokin-vladimir/secret-guard/.github/workflows/release.yml
 ```
 
 ## Настройка проекта
