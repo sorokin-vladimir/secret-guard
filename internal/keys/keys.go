@@ -1,6 +1,7 @@
-// Package keys lists the key names in a secrets file and whether each has a
-// value. It never returns the values themselves, and its errors never quote
-// the file's content.
+// Package keys reads secrets files. Parse lists key names and whether each has
+// a value, for showing to an agent; Values returns the values themselves, for
+// masking them in tool output, and must never feed anything shown. Errors
+// never quote the file's content.
 package keys
 
 import (
@@ -34,6 +35,22 @@ const (
 	INI
 )
 
+// entry is one key with its values: one for most formats, several for a JSON
+// or TOML array of strings.
+type entry struct {
+	name   string
+	values []string
+}
+
+func (e entry) set() bool {
+	for _, v := range e.values {
+		if v != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // FormatOf picks the format from the file name. Unknown names read as dotenv.
 func FormatOf(name string) Format {
 	base := filepath.Base(name)
@@ -53,6 +70,35 @@ func FormatOf(name string) Format {
 
 // Parse lists the keys of data, read in the format FormatOf(name) picks.
 func Parse(name string, data []byte) ([]Key, error) {
+	entries, err := parse(name, data)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Key, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, Key{e.name, e.set()})
+	}
+	return out, nil
+}
+
+// Values maps each key with a value to its non-empty values. Only for masking.
+func Values(name string, data []byte) (map[string][]string, error) {
+	entries, err := parse(name, data)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, e := range entries {
+		for _, v := range e.values {
+			if v != "" {
+				out[e.name] = append(out[e.name], v)
+			}
+		}
+	}
+	return out, nil
+}
+
+func parse(name string, data []byte) ([]entry, error) {
 	switch FormatOf(name) {
 	case JSON:
 		return parseJSON(data)
@@ -84,8 +130,8 @@ func Render(keys []Key) string {
 
 var dotenvLine = regexp.MustCompile(`^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*=\s*(.*)$`)
 
-func parseDotenv(data []byte) []Key {
-	var out []Key
+func parseDotenv(data []byte) []entry {
+	var out []entry
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
@@ -94,32 +140,38 @@ func parseDotenv(data []byte) []Key {
 			continue
 		}
 		value := strings.TrimSpace(m[2])
-		// A double-quoted value may span lines: skip to its closing quote.
+		// A double-quoted value may span lines: collect up to its closing quote.
 		if strings.HasPrefix(value, `"`) && !closesQuote(value[1:]) {
+			lines := []string{value[1:]}
 			for scanner.Scan() {
-				if closesQuote(scanner.Text()) {
+				line := scanner.Text()
+				if i := closingQuote(line); i >= 0 {
+					lines = append(lines, line[:i])
 					break
 				}
+				lines = append(lines, line)
 			}
-			out = append(out, Key{m[1], true})
+			out = append(out, entry{m[1], []string{strings.Join(lines, "\n")}})
 			continue
 		}
-		out = append(out, Key{m[1], unquote(value) != ""})
+		out = append(out, entry{m[1], []string{unquote(value)}})
 	}
 	return out
 }
 
-func closesQuote(s string) bool {
+func closesQuote(s string) bool { return closingQuote(s) >= 0 }
+
+func closingQuote(s string) int {
 	for i := 0; i < len(s); i++ {
 		if s[i] == '\\' {
 			i++
 			continue
 		}
 		if s[i] == '"' {
-			return true
+			return i
 		}
 	}
-	return false
+	return -1
 }
 
 func unquote(v string) string {
@@ -134,7 +186,7 @@ func unquote(v string) string {
 
 var errSyntax = errors.New("not valid")
 
-func parseJSON(data []byte) ([]Key, error) {
+func parseJSON(data []byte) ([]entry, error) {
 	var v any
 	if err := json.Unmarshal(data, &v); err != nil {
 		return nil, fmt.Errorf("JSON is %w", errSyntax)
@@ -142,7 +194,7 @@ func parseJSON(data []byte) ([]Key, error) {
 	return flatten(v), nil
 }
 
-func parseTOML(data []byte) ([]Key, error) {
+func parseTOML(data []byte) ([]entry, error) {
 	var v map[string]any
 	if err := toml.Unmarshal(data, &v); err != nil {
 		return nil, fmt.Errorf("TOML is %w", errSyntax)
@@ -151,13 +203,13 @@ func parseTOML(data []byte) ([]Key, error) {
 }
 
 // flatten walks nested maps into dotted names, sorted. Arrays count as one key.
-func flatten(v any) []Key {
-	var out []Key
+func flatten(v any) []entry {
+	var out []entry
 	var walk func(prefix string, v any)
 	walk = func(prefix string, v any) {
 		m, ok := v.(map[string]any)
 		if !ok {
-			out = append(out, Key{prefix, hasValue(v)})
+			out = append(out, entry{prefix, leafValues(v)})
 			return
 		}
 		for k, child := range m {
@@ -169,25 +221,29 @@ func flatten(v any) []Key {
 		}
 	}
 	walk("", v)
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out
 }
 
-func hasValue(v any) bool {
+func leafValues(v any) []string {
 	switch x := v.(type) {
 	case nil:
-		return false
+		return nil
 	case string:
-		return x != ""
+		return []string{x}
 	case []any:
-		return len(x) > 0
+		var out []string
+		for _, item := range x {
+			out = append(out, leafValues(item)...)
+		}
+		return out
 	default:
-		return true
+		return []string{fmt.Sprint(x)}
 	}
 }
 
-func parseINI(data []byte) []Key {
-	var out []Key
+func parseINI(data []byte) []entry {
+	var out []entry
 	section := ""
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
@@ -207,7 +263,7 @@ func parseINI(data []byte) []Key {
 		if section != "" {
 			name = section + "." + name
 		}
-		out = append(out, Key{name, unquote(strings.TrimSpace(line[i+1:])) != ""})
+		out = append(out, entry{name, []string{unquote(strings.TrimSpace(line[i+1:]))}})
 	}
 	return out
 }

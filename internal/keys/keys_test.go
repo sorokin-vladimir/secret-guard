@@ -109,6 +109,30 @@ func TestRenderNeverShowsValues(t *testing.T) {
 	}
 }
 
+func TestValuesFeedMaskingOnly(t *testing.T) {
+	cases := map[string]string{
+		".env":            "TOKEN=\"tok-123\"\nURL=postgres://u:hunter2@h/db\nMULTI=\"a\nb\"\nEMPTY=\n",
+		"c.json":          `{"db": {"password": "hunter2"}, "list": ["one-1", "two-2"], "n": 5}`,
+		"c.toml":          "[db]\npassword = \"hunter2\"\n",
+		"credentials.ini": "[aws]\nsecret = hunter2\n",
+	}
+	want := map[string]map[string][]string{
+		".env":            {"TOKEN": {"tok-123"}, "URL": {"postgres://u:hunter2@h/db"}, "MULTI": {"a\nb"}},
+		"c.json":          {"db.password": {"hunter2"}, "list": {"one-1", "two-2"}, "n": {"5"}},
+		"c.toml":          {"db.password": {"hunter2"}},
+		"credentials.ini": {"aws.secret": {"hunter2"}},
+	}
+	for name, src := range cases {
+		got, err := Values(name, []byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want[name]) {
+			t.Errorf("%s: got %q, want %q", name, got, want[name])
+		}
+	}
+}
+
 func TestBrokenJSONIsAnErrorWithoutContent(t *testing.T) {
 	_, err := Parse("c.json", []byte(`{"token": "hunter2"`))
 	if err == nil {

@@ -23,6 +23,8 @@ commands:
                     write the host's read bans into this project's settings;
                     --strict also turns the sandbox on
   doctor            check that the protection is in place and works
+  hook --host claude|codex
+                    answer one hook event from stdin (called by the host)
 
 exit codes: 0 ok, 1 check found a protected path or doctor found a failure, 2 error
 `
@@ -51,10 +53,14 @@ func main() {
 		codexHome = filepath.Join(home, ".codex")
 	}
 	e := env{cwd: cwd, home: home, codexHome: codexHome, environ: os.Environ()}
-	os.Exit(run(os.Args[1:], e, os.Stdout, os.Stderr))
+	os.Exit(runWithInput(os.Args[1:], e, os.Stdin, os.Stdout, os.Stderr))
 }
 
 func run(args []string, e env, stdout, stderr io.Writer) int {
+	return runWithInput(args, e, strings.NewReader(""), stdout, stderr)
+}
+
+func runWithInput(args []string, e env, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		_, _ = io.WriteString(stderr, usage)
 		return 2
@@ -73,6 +79,8 @@ func run(args []string, e env, stdout, stderr io.Writer) int {
 		out, err = installCmd(args[1:], e)
 	case "doctor":
 		out, code, err = doctorCmd(e)
+	case "hook":
+		out, err = hookCmd(args[1:], e, stdin)
 	case "help", "-h", "--help":
 		out = usage
 	default:

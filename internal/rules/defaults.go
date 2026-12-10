@@ -1,5 +1,10 @@
 package rules
 
+import "regexp"
+
+// SecretName matches environment variable names that usually hold a secret.
+var SecretName = regexp.MustCompile(`(?i)(TOKEN|SECRET|PASSWORD|PASSWD|API_?KEY|PRIVATE_?KEY|CREDENTIAL)`)
+
 // DefaultSource marks rules that ship with secret-guard.
 const DefaultSource = "default"
 
