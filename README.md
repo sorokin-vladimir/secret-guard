@@ -8,14 +8,108 @@ Keeps secret values out of AI coding agents' context. Claude Code and Codex firs
 
 ## How it works
 
-One config lists the protected files (`.env`, keys, credentials). From it, secret-guard sets up four layers:
+One config lists the protected files (`.env`, keys, credentials). From it, secret-guard sets up three layers:
 
-1. **The host's own read ban.** In Claude Code: `permissions.deny` rules plus the sandbox. In Codex: a permission profile with `deny` paths. The operating system refuses the read, so `cat`, `python -c`, symlinks and nested shells all fail alike.
-2. **Hooks** for what the read ban does not cover: environment dumps (`env`, `printenv`), secret managers, and hosts or platforms without a sandbox.
+1. **The host's own read ban.** In Claude Code: `permissions.deny` rules for `Read` and `Edit`. In Codex: a permission profile with `deny` paths. These stop the agent's file tools and plain read commands (`cat`, `head`, `grep`, `cp`).
+2. **Hooks** check every command before it runs. They parse it as a shell script and refuse what would show a secret: a protected path anywhere in it, including nested `bash -c`, `eval`, `xargs` and `python -c`; environment dumps (`env`, `printenv`); secret managers (`op read`, `security find-generic-password -w`).
 3. **Output masking.** When a command prints a value from a protected file, the agent sees `[REDACTED:KEY_NAME]` instead.
-4. **`secret-guard doctor`** checks that the protection is in place and actually blocks reads.
 
-Agents can still learn which keys exist: `secret-guard keys .env` prints names without values.
+The agent can still learn which keys exist: `secret-guard keys .env` prints names without values. Programs that read secrets themselves keep working: `npm test` may load `.env`, and the agent does not see the values.
+
+## Install
+
+Until the first release, build from source (Go 1.27):
+
+```sh
+go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
+```
+
+The hooks call `secret-guard` from `PATH`. If the binary is missing, they refuse every command instead of letting it through.
+
+The agent skill tells the agent why reads are refused and how to work without the values:
+
+```sh
+npx skills add sorokin-vladimir/secret-guard
+```
+
+## Set up a project
+
+Run in the project root, once per host:
+
+```sh
+secret-guard install --host claude
+secret-guard install --host codex
+```
+
+It writes `.claude/settings.json`, or `.codex/config.toml` and `.codex/hooks.json`, and keeps your own entries in them. Commit these files: the whole team gets the protection, and so does every worktree. `--dry-run` shows what would be written.
+
+Codex needs two steps from you:
+
+- **Trust the project.** Until it is trusted, Codex ignores the project's `.codex/config.toml` and hooks.
+- **Approve the hooks.** Open `/hooks` in Codex and trust the secret-guard hooks. Codex asks again whenever a hook changes.
+
+If you run Codex with full access (no sandbox), `install` leaves your mode alone and writes only the hooks.
+
+Then check the result:
+
+```sh
+secret-guard doctor
+```
+
+## Levels
+
+| | Default | `--strict` |
+|---|---|---|
+| Claude Code | read bans, hooks, masking | plus the sandbox |
+| Codex | read bans if you already run in the sandbox, hooks, masking | the sandbox profile always |
+| Your workflow | unchanged | network asks about domains; `gh`, `docker`, `ssh`, `open` fail inside the sandbox |
+
+The default level adds protection without changing how the agent works. `--strict` adds a ban at the operating-system level: no process the agent starts can read a protected file, whatever the command looks like. Use it when that matters more to you than `gh` and `docker`.
+
+## What is refused
+
+- reading a protected file with the agent's tools or any command: `cat .env`, `grep KEY .env`, `bash -c "cat .env"`, `python3 -c "open('.env')"`, `cat $(echo .env)`, a symlink to it;
+- copying it elsewhere: `cp .env /tmp/x`, redirects;
+- printing the environment: `env`, `printenv`, `export -p`, `set`, `echo $GITHUB_TOKEN`;
+- secret managers: `op read`, `vault read`, `kubectl get secret`, `security find-generic-password -w`;
+- editing the protection itself: `.sorokin-skills.toml`, `.claude/settings.json`, `~/.claude/settings.json`.
+
+The refusal tells the agent which rule matched and points it to `secret-guard keys`.
+
+## doctor
+
+`secret-guard doctor` checks that the protection is in place and exits 1 if it is not:
+
+- the host settings hold the current rules and the hooks;
+- the level, Codex trust and full access, and what each of them means;
+- the settings are committed;
+- files that look like secrets but no rule covers;
+- names of environment variables that look like secrets (`*TOKEN*`, `*API_KEY*`), never their values.
+
+In Codex it also tries to read every protected file through `codex sandbox`. It cannot see whether you approved the hooks in Codex: check that in `/hooks`.
+
+## Config
+
+The built-in list covers dotenv files (`.env`, `.env.local`, `.env.production` and the like), keys (`*.pem`, `*.key`, `id_rsa`, `id_ed25519`), `.netrc`, `.git-credentials`, `secrets/**`, and credentials in your home folder (`~/.aws/credentials`, `~/.kube/config`, `~/.npmrc`, `~/.config/gh/hosts.yml`). Templates stay readable: `.env.example`, `.env.sample`, `*.pub`.
+
+Add your own in `.sorokin-skills.toml` in the project, or in `~/.config/sorokin-skills/config.toml` for every project:
+
+```toml
+[secret_guard]
+protect = ["config/master.key", "deploy/*.json"]
+allow = ["deploy/schema.json"]
+# use_defaults = false   # drop the built-in list
+```
+
+Both files add up. `secret-guard check <path>` tells whether a path is protected and by which rule. After changing the config, run `install` again.
+
+Neither host can ban a glob minus an exception. When your `protect` glob covers an allowed file, `install` writes the files it protects now one by one, and `doctor` tells you when new files need another `install`. Rules for your home folder never go into the committed Codex config, since they would carry your username.
+
+## Limits
+
+- **No defense against a hostile agent.** At the default level, an agent set on it can transform a value before printing it (base64, one character at a time) and get past masking. Against that, use `--strict`, or run the agent as another user or in a container.
+- **Exported variables are not files.** An agent started from your shell inherits them. See below.
+- **Windows** is not checked live yet. Claude Code has no sandbox there, so hooks and masking do the work.
 
 ## Keep secrets out of the agent's environment
 
