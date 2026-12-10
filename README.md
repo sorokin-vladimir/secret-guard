@@ -154,6 +154,17 @@ Both files add up. `secret-guard check <path>` tells whether a path is protected
 
 Neither host can ban a glob minus an exception. When your `protect` glob covers an allowed file, `install` writes the files it protects now one by one, and `doctor` tells you when new files need another `install`. Rules for your home folder never go into the committed Codex config, since they would carry your username.
 
+## In VS Code
+
+The Claude Code extension reads the same `.claude/settings.json` as the CLI, so the rules, the hooks and the skill work there too. Two things differ:
+
+- **The integrated terminal.** The extension can read what you ran there, and neither read rules nor hooks filter that text. `install` therefore sets the extension's terminal tool to ask: you see the text before Claude gets it. Run `cat .env` in an outside terminal, not in the one VS Code shows to Claude.
+- **Selected text.** The extension sends Claude the text you select in the editor. Keep secrets files closed, or turn off the extension's Attach Selection setting.
+
+The extension bundles its own Claude Code, often older than your CLI. The hooks fail closed in every version, so a missing `secret-guard` blocks commands instead of letting them through.
+
+Agents that do not read Claude Code or Codex settings, such as Copilot agent mode or Cline, get no protection from secret-guard.
+
 ## Limits
 
 - **No defense against a hostile agent.** At the default level, an agent set on it can transform a value before printing it (base64, one character at a time) and get past masking. Against that, use `--strict`, or run the agent as another user or in a container.
