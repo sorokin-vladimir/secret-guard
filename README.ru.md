@@ -45,7 +45,7 @@ go install github.com/sorokin-vladimir/secret-guard/cmd/secret-guard@latest
 /plugin install secret-guard@sorokin-skills
 ```
 
-Затем включи автообновление для маркетплейса `sorokin-skills` в `/plugin`: для сторонних маркетплейсов Claude Code оставляет его выключенным.
+Затем включи автообновление: в `/plugin` открой вкладку **Marketplaces**, выбери `sorokin-skills` и включи его там. Для сторонних маркетплейсов Claude Code оставляет его выключенным.
 
 **Codex**
 

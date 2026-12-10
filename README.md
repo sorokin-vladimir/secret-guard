@@ -45,7 +45,7 @@ The skill tells the agent why reads are refused and how to work without the valu
 /plugin install secret-guard@sorokin-skills
 ```
 
-Then turn on auto-update for the `sorokin-skills` marketplace in `/plugin`: Claude Code leaves it off for third-party marketplaces.
+Then turn on auto-update: in `/plugin`, open the **Marketplaces** tab, select `sorokin-skills` and turn it on there. Claude Code leaves it off for third-party marketplaces.
 
 **Codex**
 
